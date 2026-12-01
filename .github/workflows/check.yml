@@ -10,12 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The oldest Python the plugins promise to run on.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: npm install -g @anthropic-ai/claude-code
-      - run: make check
+      - run: make validate names
+      # The tests run on the oldest Python the plugins promise to run on — 3.9,
+      # macOS's own python3 — which hosted runners no longer carry. The full
+      # image has the git and make the tests need.
+      - run: docker run --rm -v "$PWD:/w" -w /w python:3.9 make test
