@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "tobiassjosten",
+  "description": "Tobias Sjösten's Claude Code plugins for planning and delivering work",
+  "owner": { "name": "Tobias Sjösten" },
+  "plugins": [
+    {
+      "name": "work",
+      "source": "./plugins/work",
+      "description": "Plan and deliver tracked work by one method — week-sized Now/Next/Later projects, issues with Context, Acceptance Criteria and Definition of Done, a gated lifecycle — whatever the project tracks work in"
+    }
+  ]
+}
