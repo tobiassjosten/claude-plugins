@@ -53,5 +53,14 @@ def all_trees(tree):
     return out
 
 
+# The SOURCE of a tree the user put in ad hoc mode with /work:adhoc: bound to
+# a change with no work item behind it, so its ID names no item to claim.
+ADHOC = "adhoc"
+
+
+def is_adhoc(fields):
+    return fields.get("SOURCE", "").lower() == ADHOC
+
+
 def claimed_ids(tree):
-    return {m["ID"] for m in all_trees(tree)}
+    return {m["ID"] for m in all_trees(tree) if not is_adhoc(m)}

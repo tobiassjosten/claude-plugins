@@ -76,6 +76,9 @@ class FilesBackend(Backend):
         self.projects_dir = os.path.join(self.tree, config.options["projects_dir"])
         self.prefix = config.options["prefix"]
 
+    def id_pattern(self):
+        return re.escape(self.prefix) + r"-\d+"
+
     def capabilities(self):
         out = super().capabilities()
         out["notes"] = [

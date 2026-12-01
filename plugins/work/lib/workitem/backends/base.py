@@ -20,6 +20,10 @@ VERBS = (
 )
 
 
+# A tracker key such as ABC-123, the default shape of an item id.
+DEFAULT_ID_PATTERN = r"[A-Z][A-Z0-9]*-\d+"
+
+
 class Backend:
     name = "base"
     # verb -> what to do instead, for the verbs this backend does not support.
@@ -30,6 +34,10 @@ class Backend:
         self.tree = config.tree
 
     # -- capability reporting -------------------------------------------------
+
+    def id_pattern(self):
+        """A regex for one item id, to find per-item sections in a plan."""
+        return DEFAULT_ID_PATTERN
 
     def unsupported(self, verb):
         raise Unsupported(f"{self.name} does not support {verb.replace('_', ' ')}",

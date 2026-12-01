@@ -267,6 +267,9 @@ class TodoBackend(Backend):
         self.path = os.path.join(self.tree, self.relpath)
         self.prefix = config.options["prefix"]
 
+    def id_pattern(self):
+        return re.escape(self.prefix) + r"-\d+"
+
     def capabilities(self):
         out = super().capabilities()
         out["unsupported_states"] = {"in_progress": NO_CLAIM, "in_review": NO_CLAIM}

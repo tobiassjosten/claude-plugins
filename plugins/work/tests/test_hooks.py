@@ -130,15 +130,21 @@ class WiringTest(unittest.TestCase):
         table = {}
         for event, groups in wiring.items():
             for group in groups:
-                self.assertNotIn("matcher", group, "both hooks fire on every source")
+                matcher = group.get("matcher")
+                if event != "PreToolUse":
+                    self.assertIsNone(matcher, "the context hooks fire on every source")
                 for h in group["hooks"]:
                     self.assertEqual(h["type"], "command")
                     self.assertLessEqual(h["timeout"], 15)
                     script = h["command"].split("${CLAUDE_PLUGIN_ROOT}/")[1].rstrip('"')
                     self.assertTrue(os.path.isfile(os.path.join(support.PLUGIN, script)), script)
-                    table.setdefault(event, []).append(script)
-        self.assertEqual(table, {"SessionStart": ["hooks/session_start.py"],
-                                 "SubagentStart": ["hooks/subagent_start.py"]})
+                    table.setdefault(event, []).append((matcher, script) if matcher else script)
+        self.assertEqual(table, {
+            "SessionStart": ["hooks/session_start.py"],
+            "SubagentStart": ["hooks/subagent_start.py"],
+            "PreToolUse": [("ExitPlanMode", "hooks/plan_gate.py"),
+                           ("Write|Edit|NotebookEdit", "hooks/edit_gate.py")],
+        })
 
     def test_cli_is_executable(self):
         self.assertTrue(os.access(support.BIN, os.X_OK))

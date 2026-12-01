@@ -135,16 +135,28 @@ def _listing(items):
     return "".join(f"  {one_line(i.id)}  [{one_line(i.state)}]  {one_line(i.title)}\n" for i in items)
 
 
+def adhoc_notice(fields):
+    what = one_line(fields.get("TITLE") or fields.get("ID") or "unnamed")
+    return (f"This tree is in ad hoc mode, which the user started: {what}. No work item backs it, so "
+            "the item bookkeeping is waived — no claim, plan comment, ticks, in_review or done. "
+            "Everything else holds: commit only when the user says so, never file an item without "
+            "approval, and nothing but this change in this tree. If the work grows into something "
+            "worth tracking, propose an item; once it is approved, filed and claimed, rebind the tree "
+            "to it.")
+
+
 def status(cfg, tree):
     """This tree's binding and the in-flight work, as context text."""
     mine = marker.this_tree(tree)
-    claimed = one_line(mine.get("ID", ""))
-    out = []
+    adhoc = marker.is_adhoc(mine)
+    claimed = "" if adhoc else one_line(mine.get("ID", ""))
+    out = [adhoc_notice(mine)] if adhoc else []
 
     try:
         backend = for_config(cfg)
     except WorkItemError as e:
-        return board_notice(e, cfg) + (f"\nThis tree is bound to {claimed}." if claimed else "")
+        out.append(board_notice(e, cfg) + (f"\nThis tree is bound to {claimed}." if claimed else ""))
+        return "\n\n".join(out)
 
     inflight, inflight_known = [], True
     try:
@@ -177,6 +189,8 @@ def status(cfg, tree):
                    "Another tree may be working one — that is normal — but this hook reads only this "
                    "tree's marker, so one may equally be claimed by nobody. Check `task-marker.sh list` "
                    "before assuming it is handled.")
+    elif adhoc:
+        pass
     elif not claimed and inflight_known:
         out.append("Nothing is in flight for you, and this tree claims no item.")
     elif not claimed:
