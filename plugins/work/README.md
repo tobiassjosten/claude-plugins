@@ -75,8 +75,14 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 
 - **SessionStart** (startup, resume, clear, compact): with no binding, the setup brief; with an invalid one, its errors; otherwise the always-on rules, this tree's task marker and item, the in-flight items assigned to you, and a notice whenever the board could not be read — an unreadable board must never look like an empty one.
 - **SubagentStart**: the always-on rules alone, because a subagent does not see session-start context.
+- **PreToolUse on `Write|Edit|NotebookEdit`, the edit gate**: refuses a write to a file a commit could carry when that file's tree is bound to no work item and is not in ad hoc mode. Silent outside a repository, inside the git directory, for ignored files, and with no valid binding (so setup can write it). Writes through Bash are not gated.
+- **PreToolUse on `ExitPlanMode`, the plan gate**: refuses a plan without its bookkeeping — `work-item claim` where the source claims, and `task-marker.sh set` always — or, in a plan for several items, a section headed by an item id without its own. Passes in an ad hoc or already bound tree, and for a plan stating "no work item applies".
 
-Both fail open: a session starts whatever goes wrong.
+All of them fail open: a session starts, and a tool call goes ahead, whatever goes wrong. The gates read local state only.
+
+## Ad hoc mode
+
+`/work:adhoc <what>` puts this tree in ad hoc mode, for a small change or exploratory work with no item behind it: the item bookkeeping is waived, and committing on instruction, approving items and one change per tree still hold. Only the user can start it — the skill sets `disable-model-invocation` — and it ends with the tree. See [the method](docs/method.md#ad-hoc-mode).
 
 ## Development
 

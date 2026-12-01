@@ -194,7 +194,7 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 
 **Fixed.**
 
-1. Every code change is backed by an item that is **in_progress** and claimed before any file is modified.
+1. Every code change is backed by an item that is **in_progress** and claimed before any file is modified — or by **ad hoc mode**, which only the user starts (below).
 2. **One item per tree.** A tree holds at most one item's changes, so a review always covers exactly one; several items may be in progress at once, one per tree. A tree serves one item for its life: when the item is done the tree is removed, and the next item gets a new tree.
 3. Never claim an item, or modify files for it, **without the user's explicit approval of its plan**. The claim is the durable record of that approval, made with the plan comment in the same motion.
 4. Never commit **without the user's approval** of the reviewed result. Move the item to done only once its work is on the default branch, by whoever landed it.
@@ -209,6 +209,24 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 - **It is advisory.** Before acting on its id — moving, ticking, commenting — run `task-marker.sh check` and re-read the item; on a mismatch, report it rather than act.
 - **Never pick a claimed item** — in_progress, in_review, assigned in its source, or named by another tree's marker — without the user's say-so. Where a source has no claim state of its own (a `TODO.md`, per-task files on a branch), the markers on this machine are the only claim another tree can see.
 - **Whoever finishes the item clears the marker.**
+
+## Ad hoc mode
+
+**Fixed.** Some changes are too small to file, and some work is exploration whose outcome is not yet an item. For those the user puts a tree in **ad hoc mode** by typing `/work:adhoc <what>`, which binds the tree's marker with `--source adhoc` and the description as its title.
+
+- **Waived:** the item, and with it the claim, the plan comment, the ticks, in_review and done.
+- **Kept:** commit only on the user's instruction, finished through `/commit` or `/ship`; never file an item without approval; one change per tree.
+- **Graduating:** when ad hoc work grows into something worth tracking, Claude proposes an item; once it is approved, filed and claimed, the tree is rebound to it and keeps its work.
+- **It ends with the tree:** finishing it clears the marker.
+
+*Why.* Hard rule 1 is what keeps the board true: a change no item backs is work nobody planned, reviewed against criteria or can find later. Most of the time that rigour pays; for a typo or a spike it only adds ceremony, and ceremony people route around erodes the rule for everything else. An explicit, per-tree exception keeps the default strict and the exception visible — in the marker, the status line and every session-start report. **Only the user starts it**: the skill cannot be invoked by Claude, and the rules forbid binding `adhoc` by hand, because an exception Claude could grant itself would be no default at all. Nothing mechanically stops a `task-marker.sh set --source adhoc` through Bash; the transcript shows it.
+
+## The gates
+
+**Fixed.** Two hooks enforce the hard rules, reading only local state:
+
+- **The edit gate** refuses a write to a file a commit could carry — inside a repository, outside its git directory, not ignored by git — when the file's tree is bound to nothing. It decides on the target file's tree, so a write into another tree answers to that tree's marker. Writes through Bash (`sed -i`, a redirect) pass it unseen; the rule still applies to them.
+- **The plan gate** refuses a plan that lacks its bookkeeping: the claim where the source supports claiming, and the bind always. In a plan for several items, every section headed by an item id carries its own. A plan in an ad hoc tree or a tree already bound passes, and so does one stating "no work item applies" — board work that changes no files, which the edit gate still covers.
 
 ## Rejected alternatives
 

@@ -4,7 +4,7 @@ A Claude Code plugin marketplace for planning and delivering work by one method,
 
 | Plugin | What it carries | Enable | Status |
 |---|---|---|---|
-| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks; later the planning and work skills (`/work:next`, `/work:forge`, `/work:groom`, …) | per project | foundation (slice 1) |
+| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; later the planning and work skills (`/work:next`, `/work:forge`, `/work:groom`, …) | per project | foundation and gates |
 | `delivery` | `/commit`, `/ship`, `/abandon`, the worktree procedure, the task marker | user-wide | planned |
 | `review` | `/review`, `/polish`, `/focused-review`, `/review-pr`, the lenses | user-wide | planned |
 
@@ -71,7 +71,14 @@ Checked on 2026-11-30 (Claude Code CLI, `claude -p --plugin-dir` in a scratch re
 - A plugin's **`bin/`** is on the Bash tool's PATH: `work-item` runs as a bare command.
 - From the docs: hooks receive `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR`; `${CLAUDE_PLUGIN_ROOT}` also resolves in skill, command and agent markdown; plugins may declare `dependencies` in `plugin.json`, installed automatically.
 
-Still to check: whether a bare `/next` resolves to a plugin skill (once `work` ships skills), and how a user-level local-path marketplace and a project-level GitHub one under the same name `tobiassjosten` interact.
+Checked on 2026-12-01, the same way:
+
+- A skill with **`disable-model-invocation: true`** cannot be run through the Skill tool: Claude gets an error telling it to ask the user to type the command. `/work:adhoc` relies on it.
+- A **bare skill name does not resolve** to a plugin skill: under `claude -p`, `/adhoc` reached Claude as plain text while `/work:adhoc` ran the skill. Plugin skills are invoked by their namespaced name.
+- A **PreToolUse `deny`** with a reason reaches Claude, which reports the reason and the ways on rather than working around it.
+- `claude -p` offers no ExitPlanMode, so the plan gate is checked by its tests only; its `tool_input.plan` input is the one Lumus's plan gate has relied on.
+
+Still to check: how a user-level local-path marketplace and a project-level GitHub one under the same name `tobiassjosten` interact.
 
 ## License
 
