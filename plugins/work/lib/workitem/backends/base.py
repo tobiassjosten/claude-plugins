@@ -1,0 +1,147 @@
+"""The verb interface every backend implements.
+
+A backend overrides the verbs its tracker supports. Each one it does not support
+stays as the default here, which raises Unsupported with the `instead` text from
+INSTEAD — what the method does in its place on that tracker — so a skill can
+handle the gap explicitly. `capabilities()` reports both sides.
+
+Composite verbs (`claim`, `tick`, the read-back in `move`) are built here from
+the primitives, so every backend gets the same semantics.
+"""
+
+from .. import checklist
+from ..errors import NotFound, ReadBackMismatch, Unsupported, Usage
+from ..model import ITEM_STATES, PROJECT_STATES
+
+VERBS = (
+    "whoami", "list", "get", "create", "edit", "move", "claim", "comment",
+    "link", "tick", "project_list", "project_get", "project_create",
+    "project_edit", "project_move", "project_comment",
+)
+
+
+class Backend:
+    name = "base"
+    # verb -> what to do instead, for the verbs this backend does not support.
+    INSTEAD = {}
+
+    def __init__(self, config):
+        self.config = config
+        self.tree = config.tree
+
+    # -- capability reporting -------------------------------------------------
+
+    def unsupported(self, verb):
+        raise Unsupported(f"{self.name} does not support {verb.replace('_', ' ')}",
+                          instead=self.INSTEAD.get(verb))
+
+    def capabilities(self):
+        return {
+            "backend": self.name,
+            "supported": [v for v in VERBS if v not in self.INSTEAD],
+            "unsupported": {v: self.INSTEAD[v] for v in VERBS if v in self.INSTEAD},
+        }
+
+    # -- primitives a backend overrides --------------------------------------
+
+    def whoami(self):
+        self.unsupported("whoami")
+
+    def list_items(self, states=None, project=None, mine=False, query=None, no_project=False):
+        self.unsupported("list")
+
+    def get_item(self, item_id):
+        self.unsupported("get")
+
+    def comments(self, item_id):
+        self.unsupported("comment")
+
+    def create_item(self, title, description="", state=None, project=None, blocked_by=()):
+        self.unsupported("create")
+
+    def edit_item(self, item_id, title=None, project=None, clear_project=False, description=None):
+        self.unsupported("edit")
+
+    def set_state(self, item_id, state):
+        self.unsupported("move")
+
+    def assign_self(self, item_id):
+        self.unsupported("claim")
+
+    def add_comment(self, item_id, body, edit=None):
+        self.unsupported("comment")
+
+    def set_blocker(self, item_id, blocker_id, remove=False):
+        self.unsupported("link")
+
+    def list_projects(self, statuses=None):
+        self.unsupported("project_list")
+
+    def get_project(self, project_id):
+        self.unsupported("project_get")
+
+    def create_project(self, name, status, done_when=None, description="", priority=None):
+        self.unsupported("project_create")
+
+    def edit_project(self, project_id, name=None, done_when=None, description=None,
+                     priority=None, start=None, target=None):
+        self.unsupported("project_edit")
+
+    def set_project_status(self, project_id, status):
+        self.unsupported("project_move")
+
+    def add_project_comment(self, project_id, body):
+        self.unsupported("project_comment")
+
+    # -- composites, the same on every backend -------------------------------
+
+    def move(self, item_id, state):
+        """Set the state, then read it back: a move by name can silently no-op."""
+        if state not in ITEM_STATES:
+            raise Usage(f"{state!r} is not a state; one of {', '.join(ITEM_STATES)}")
+        self.set_state(item_id, state)
+        return self._read_back_state(item_id, state)
+
+    def _read_back_state(self, item_id, state):
+        try:
+            item = self.get_item(item_id)
+        except NotFound:
+            if state in ("done", "canceled") and self.removes_resolved():
+                return {"id": item_id, "state": state, "removed": True}
+            raise
+        if item.state != state:
+            raise ReadBackMismatch(f"{item_id} reads back as {item.state}, not {state}")
+        return item.to_dict(full=False)
+
+    def removes_resolved(self):
+        """Whether a done or canceled item leaves the source entirely."""
+        return False
+
+    def claim(self, item_id):
+        """Move to in_progress and assign to self: how this tracker records a claim."""
+        self.assign_self(item_id)
+        return self.move(item_id, "in_progress")
+
+    def tick(self, item_id, selector, checked=True):
+        item = self.get_item(item_id)
+        description, box = checklist.tick(item.description, selector, checked)
+        if description != item.description:
+            self.edit_item(item_id, description=description)
+            after = checklist.boxes(self.get_item(item_id).description)
+            if box["index"] > len(after) or after[box["index"] - 1]["checked"] != checked:
+                raise ReadBackMismatch(f"checkbox {box['index']} of {item_id} did not change")
+        return {"id": item_id, "box": {k: box[k] for k in ("index", "section", "checked", "text")}}
+
+    def move_project(self, project_id, status):
+        if status not in PROJECT_STATES:
+            raise Usage(f"{status!r} is not a project status; one of {', '.join(PROJECT_STATES)}")
+        self.set_project_status(project_id, status)
+        try:
+            project = self.get_project(project_id)
+        except NotFound:
+            if status in ("done", "dropped") and self.removes_resolved():
+                return {"id": project_id, "status": status, "removed": True}
+            raise
+        if project.status != status:
+            raise ReadBackMismatch(f"{project_id} reads back as {project.status}, not {status}")
+        return project.to_dict(full=False)

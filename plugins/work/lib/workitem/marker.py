@@ -1,0 +1,57 @@
+"""Read the per-tree task markers that bind a tree to its one work item.
+
+A marker sits at `$(git rev-parse --absolute-git-dir)/task.txt` as `KEY: value`
+lines (SOURCE, ID, TITLE, BRANCH, …), written only by task-marker.sh. This module
+only reads them: this tree's, and every tree's of the repository, because the
+markers are the only claim on this machine that sources without a claim state
+(TODO.md, per-task files) have.
+
+It is advisory: it records what a tree believes it owns, while the tracker
+stays the authority. It may narrow what a hook acts on, never widen it.
+"""
+
+import glob
+import os
+
+from . import gitutil
+
+
+def parse(text):
+    fields = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip():
+            fields[key.strip().upper()] = value.strip()
+    return fields
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return parse(f.read())
+    except OSError:
+        return {}
+
+
+def this_tree(tree):
+    """This tree's marker fields, or {} when it claims nothing."""
+    gd = gitutil.git_dir(tree)
+    return _read(os.path.join(gd, "task.txt")) if gd else {}
+
+
+def all_trees(tree):
+    """Every marker in the repository: a list of field dicts with a GIT_DIR key."""
+    common = gitutil.common_dir(tree)
+    if not common:
+        return []
+    paths = [os.path.join(common, "task.txt"), *sorted(glob.glob(os.path.join(common, "worktrees", "*", "task.txt")))]
+    out = []
+    for path in paths:
+        fields = _read(path)
+        if fields.get("ID"):
+            out.append(dict(fields, GIT_DIR=os.path.dirname(path)))
+    return out
+
+
+def claimed_ids(tree):
+    return {m["ID"] for m in all_trees(tree)}

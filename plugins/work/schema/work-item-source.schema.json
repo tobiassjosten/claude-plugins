@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tobiassjosten/claude-plugins/main/plugins/work/schema/work-item-source.schema.json",
+  "title": "work-item source",
+  "description": "A project's binding to its work-item source, for the work plugin: .claude/work-item-source.json, committed. Credentials never go here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "backend"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "backend": { "enum": ["linear", "jira", "backlog", "todo", "files"] },
+    "linear": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["team"],
+      "properties": {
+        "team": { "type": "string", "minLength": 1, "description": "The team's name or key." },
+        "workspace": { "type": "string", "minLength": 1, "description": "The workspace's URL key, for links." },
+        "auth_env": { "type": "string", "minLength": 1, "default": "LINEAR_API_KEY", "description": "The variable holding the developer's personal API key." }
+      }
+    },
+    "jira": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["site", "project_key"],
+      "properties": {
+        "site": { "type": "string", "minLength": 1, "description": "The Atlassian site, e.g. example.atlassian.net." },
+        "project_key": { "type": "string", "minLength": 1 },
+        "epic_type": { "type": "string", "minLength": 1, "default": "Epic" },
+        "auth_env": { "type": "string", "minLength": 1, "default": "JIRA_API_TOKEN" },
+        "email_env": { "type": "string", "minLength": 1, "default": "JIRA_EMAIL" }
+      }
+    },
+    "backlog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "dir": { "type": "string", "minLength": 1, "default": "backlog" } }
+    },
+    "todo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "default": "TODO.md" },
+        "prefix": { "type": "string", "minLength": 1, "default": "T", "description": "Task ids are <prefix>-<n>." }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string", "minLength": 1, "default": "work" },
+        "projects_dir": { "type": "string", "minLength": 1, "description": "Default: <dir>/projects." },
+        "prefix": { "type": "string", "minLength": 1, "default": "W" }
+      }
+    },
+    "states": {
+      "description": "The tracker's name for each item state. Required for linear and jira.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backlog": { "type": "string", "minLength": 1 },
+        "todo": { "type": "string", "minLength": 1 },
+        "in_progress": { "type": "string", "minLength": 1 },
+        "in_review": { "type": "string", "minLength": 1 },
+        "done": { "type": "string", "minLength": 1 },
+        "canceled": { "type": "string", "minLength": 1 }
+      }
+    },
+    "project_states": {
+      "description": "The tracker's name for each project status. Required for linear and jira.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "later": { "type": "string", "minLength": 1 },
+        "next": { "type": "string", "minLength": 1 },
+        "now": { "type": "string", "minLength": 1 },
+        "done": { "type": "string", "minLength": 1 },
+        "dropped": { "type": "string", "minLength": 1 }
+      }
+    },
+    "method": {
+      "description": "The method's tunables.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timebox_days": { "type": "integer", "minimum": 1, "maximum": 60, "default": 7 },
+        "labels": { "type": "boolean", "default": false, "description": "Whether items may carry labels." },
+        "report": { "type": "boolean", "default": false, "description": "Whether the project runs the stakeholder report on Now/Next/Later." }
+      }
+    },
+    "verification": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Where the project defines its verification set, which the Definition of Done points to."
+    }
+  },
+  "allOf": [
+    { "if": { "properties": { "backend": { "enum": ["linear", "jira"] } } },
+      "then": {
+        "properties": {
+          "states": { "required": ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] },
+          "project_states": { "required": ["later", "next", "now", "done", "dropped"] }
+        },
+        "required": ["states", "project_states"]
+      } },
+    { "if": { "properties": { "backend": { "const": "linear" } } }, "then": { "required": ["linear"] } },
+    { "if": { "properties": { "backend": { "const": "jira" } } }, "then": { "required": ["jira"] } }
+  ]
+}

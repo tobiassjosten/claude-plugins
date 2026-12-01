@@ -1,0 +1,175 @@
+"""The project's binding to its work-item source: `.claude/work-item-source.json`.
+
+Committed, so every worktree has it. It names the backend, the tracker's
+coordinates, the tracker's names for the method's states, and the method's
+tunables. Credentials never go here (see auth.py).
+
+Validated by hand against the same rules as schema/work-item-source.schema.json,
+because a plugin cannot install a JSON Schema library; a test keeps the two in
+step.
+"""
+
+import json
+import os
+
+from .model import ITEM_STATES, PROJECT_STATES
+
+PATH = os.path.join(".claude", "work-item-source.json")
+VERSION = 1
+
+BACKENDS = ("linear", "jira", "backlog", "todo", "files")
+# Trackers whose state names are the team's own: the config must name them all.
+NAMED_STATES = ("linear", "jira")
+
+TOP_KEYS = {"$schema", "version", "backend", "states", "project_states", "method",
+            "verification", *BACKENDS}
+
+BACKEND_KEYS = {
+    "linear": {"required": {"team"}, "optional": {"auth_env", "workspace"}},
+    "jira": {"required": {"site", "project_key"},
+             "optional": {"auth_env", "email_env", "epic_type"}},
+    "backlog": {"required": set(), "optional": {"dir"}},
+    "todo": {"required": set(), "optional": {"path", "prefix"}},
+    "files": {"required": set(), "optional": {"dir", "projects_dir", "prefix"}},
+}
+
+METHOD_DEFAULTS = {"timebox_days": 7, "labels": False, "report": False}
+
+BACKEND_DEFAULTS = {
+    "linear": {"auth_env": "LINEAR_API_KEY"},
+    "jira": {"auth_env": "JIRA_API_TOKEN", "email_env": "JIRA_EMAIL", "epic_type": "Epic"},
+    "backlog": {"dir": "backlog"},
+    "todo": {"path": "TODO.md", "prefix": "T"},
+    "files": {"dir": "work", "prefix": "W"},
+}
+
+
+class Config:
+    def __init__(self, data, tree):
+        self.data = data
+        self.tree = tree
+        self.backend = data["backend"]
+        block = dict(BACKEND_DEFAULTS.get(self.backend, {}))
+        block.update(data.get(self.backend) or {})
+        if self.backend == "files" and "projects_dir" not in block:
+            block["projects_dir"] = os.path.join(block["dir"], "projects")
+        self.options = block
+        self.method = dict(METHOD_DEFAULTS, **(data.get("method") or {}))
+        self.states = data.get("states") or {}
+        self.project_states = data.get("project_states") or {}
+
+    def to_dict(self):
+        out = dict(self.data)
+        out[self.backend] = self.options
+        out["method"] = self.method
+        return out
+
+
+def path_in(tree):
+    return os.path.join(tree, PATH)
+
+
+def exists(tree):
+    return os.path.isfile(path_in(tree))
+
+
+def read(tree):
+    """The parsed file, raising ValueError (with a reason) when it is unusable."""
+    try:
+        with open(path_in(tree), encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as e:
+        raise ValueError(f"cannot read {PATH}: {e.strerror}") from e
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{PATH} is not valid JSON: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError(f"{PATH} must hold a JSON object")
+    return data
+
+
+def _check_state_map(name, value, states, required, errors):
+    if value is None:
+        if required:
+            errors.append(f"{name}: required for this backend; map every one of {', '.join(states)}")
+        return
+    if not isinstance(value, dict):
+        errors.append(f"{name}: must be an object")
+        return
+    for key, mapped in value.items():
+        if key not in states:
+            errors.append(f"{name}.{key}: not a method state (one of {', '.join(states)})")
+        elif not isinstance(mapped, str) or not mapped.strip():
+            errors.append(f"{name}.{key}: must be a non-empty string")
+    if required:
+        missing = [s for s in states if s not in value]
+        if missing:
+            errors.append(f"{name}: missing {', '.join(missing)}")
+
+
+def validate(data):
+    """Every problem with `data`, as readable strings; [] when it is valid."""
+    errors = []
+    for key in data:
+        if key not in TOP_KEYS:
+            errors.append(f"{key}: unknown key")
+    if data.get("version") != VERSION:
+        errors.append(f"version: must be {VERSION}")
+    backend = data.get("backend")
+    if backend not in BACKENDS:
+        errors.append(f"backend: must be one of {', '.join(BACKENDS)}")
+        return errors
+
+    for other in BACKENDS:
+        if other != backend and other in data:
+            errors.append(f"{other}: block for a backend other than the configured {backend}")
+
+    block = data.get(backend)
+    rules = BACKEND_KEYS[backend]
+    if block is None:
+        if rules["required"]:
+            errors.append(f"{backend}: required, with {', '.join(sorted(rules['required']))}")
+    elif not isinstance(block, dict):
+        errors.append(f"{backend}: must be an object")
+    else:
+        for key in sorted(rules["required"] - set(block)):
+            errors.append(f"{backend}.{key}: required")
+        for key in block:
+            if key not in rules["required"] | rules["optional"]:
+                errors.append(f"{backend}.{key}: unknown key")
+            elif not isinstance(block[key], str) or not block[key].strip():
+                errors.append(f"{backend}.{key}: must be a non-empty string")
+
+    named = backend in NAMED_STATES
+    _check_state_map("states", data.get("states"), ITEM_STATES, named, errors)
+    _check_state_map("project_states", data.get("project_states"), PROJECT_STATES, named, errors)
+
+    method = data.get("method")
+    if method is not None:
+        if not isinstance(method, dict):
+            errors.append("method: must be an object")
+        else:
+            for key in method:
+                if key not in METHOD_DEFAULTS:
+                    errors.append(f"method.{key}: unknown key")
+            days = method.get("timebox_days", 7)
+            if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 60:
+                errors.append("method.timebox_days: must be a whole number of days, 1 to 60")
+            for key in ("labels", "report"):
+                if key in method and not isinstance(method[key], bool):
+                    errors.append(f"method.{key}: must be true or false")
+
+    verification = data.get("verification")
+    if verification is not None and (not isinstance(verification, str) or not verification.strip()):
+        errors.append("verification: must be a non-empty string naming where the project's verification set is defined")
+    return errors
+
+
+def load(tree):
+    """The tree's Config; ValueError when missing or invalid."""
+    if not exists(tree):
+        raise FileNotFoundError(path_in(tree))
+    data = read(tree)
+    errors = validate(data)
+    if errors:
+        raise ValueError("; ".join(errors))
+    return Config(data, tree)

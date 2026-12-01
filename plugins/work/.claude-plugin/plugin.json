@@ -1,0 +1,9 @@
+{
+  "name": "work",
+  "version": "1",
+  "description": "Plan and deliver tracked work by one method — week-sized Now/Next/Later projects, issues with Context, Acceptance Criteria and Definition of Done, a gated lifecycle — whatever the project tracks work in",
+  "author": {
+    "name": "Tobias Sjösten"
+  },
+  "license": "MIT"
+}

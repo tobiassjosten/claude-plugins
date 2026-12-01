@@ -1,0 +1,242 @@
+"""`work-item`: the verbs skills and hooks call, whatever the tracker.
+
+Output is JSON on stdout (`--format text` for people). A failure prints a JSON
+object with `error`, `message` and, for an unsupported verb, `instead`, the
+message also going to stderr, and exits with the code in errors.py — the exit
+code is the contract.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+from . import config as configmod
+from . import gitutil, marker, queue
+from .backends import for_config
+from .errors import Usage, WorkItemError
+from .model import ITEM_STATES, PROJECT_STATES
+
+
+def _states(value, allowed):
+    states = [s.strip() for s in value.split(",") if s.strip()]
+    for state in states:
+        if state not in allowed:
+            raise argparse.ArgumentTypeError(f"{state!r} is not one of {', '.join(allowed)}")
+    return states
+
+
+def item_states(value):
+    return _states(value, ITEM_STATES)
+
+
+def project_states(value):
+    return _states(value, PROJECT_STATES)
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="work-item", description=__doc__.split("\n\n")[0])
+    p.add_argument("--tree", help="the work tree (default: the git tree around the current directory)")
+    p.add_argument("--format", choices=("json", "text"), default="json")
+    sub = p.add_subparsers(dest="verb", required=True)
+
+    cfg = sub.add_parser("config", help="show or validate .claude/work-item-source.json")
+    cfg.add_argument("action", choices=("show", "validate"))
+
+    sub.add_parser("capabilities", help="what this backend supports, and what it does instead")
+    sub.add_parser("whoami", help="the current user, as the tracker knows them")
+
+    ls = sub.add_parser("list", help="list items")
+    ls.add_argument("--state", type=item_states, help="comma-separated states")
+    ls.add_argument("--project")
+    ls.add_argument("--mine", action="store_true")
+    ls.add_argument("--query")
+    ls.add_argument("--no-project", action="store_true", help="only items in no project")
+
+    get = sub.add_parser("get", help="one item")
+    get.add_argument("id")
+    get.add_argument("--comments", action="store_true")
+
+    create = sub.add_parser("create", help="file a new item")
+    create.add_argument("--title", required=True)
+    create.add_argument("--state", choices=ITEM_STATES)
+    create.add_argument("--project")
+    create.add_argument("--blocked-by", action="append", default=[])
+    create.add_argument("--description-stdin", action="store_true", help="read the description from stdin")
+
+    edit = sub.add_parser("edit", help="change an item's title, project or description")
+    edit.add_argument("id")
+    edit.add_argument("--title")
+    group = edit.add_mutually_exclusive_group()
+    group.add_argument("--project")
+    group.add_argument("--no-project", action="store_true")
+    edit.add_argument("--description-stdin", action="store_true")
+
+    move = sub.add_parser("move", help="change an item's state and read it back")
+    move.add_argument("id")
+    move.add_argument("state", choices=ITEM_STATES)
+
+    claim = sub.add_parser("claim", help="move to in_progress and assign to yourself")
+    claim.add_argument("id")
+
+    comment = sub.add_parser("comment", help="comment on an item; the body is read from stdin")
+    comment.add_argument("id")
+    comment.add_argument("--edit", metavar="COMMENT_ID", help="replace this comment instead")
+
+    link = sub.add_parser("link", help="add or remove a blocker")
+    link.add_argument("id")
+    link.add_argument("--blocked-by", required=True)
+    link.add_argument("--remove", action="store_true")
+
+    tick = sub.add_parser("tick", help="tick a checklist box by index or unique text")
+    tick.add_argument("id")
+    tick.add_argument("box")
+    tick.add_argument("--uncheck", action="store_true")
+
+    q = sub.add_parser("queue", help="the ready items, in the method's selection order")
+    q.add_argument("--project")
+
+    proj = sub.add_parser("project", help="projects: the bets work is shaped into")
+    psub = proj.add_subparsers(dest="action", required=True)
+    pl = psub.add_parser("list")
+    pl.add_argument("--status", type=project_states)
+    pg = psub.add_parser("get")
+    pg.add_argument("id")
+    pc = psub.add_parser("create")
+    pc.add_argument("--name", required=True)
+    pc.add_argument("--status", required=True, choices=("later", "next", "now"))
+    pc.add_argument("--done-when")
+    pc.add_argument("--priority", type=int)
+    pc.add_argument("--description-stdin", action="store_true")
+    pe = psub.add_parser("edit")
+    pe.add_argument("id")
+    pe.add_argument("--name")
+    pe.add_argument("--done-when")
+    pe.add_argument("--priority", type=int)
+    pe.add_argument("--start", help="YYYY-MM-DD")
+    pe.add_argument("--target", help="YYYY-MM-DD")
+    pe.add_argument("--description-stdin", action="store_true")
+    pm = psub.add_parser("move")
+    pm.add_argument("id")
+    pm.add_argument("status", choices=PROJECT_STATES)
+    pcm = psub.add_parser("comment", help="the body is read from stdin")
+    pcm.add_argument("id")
+    return p
+
+
+def _stdin():
+    return sys.stdin.read()
+
+
+def _load(tree):
+    try:
+        return configmod.load(tree)
+    except FileNotFoundError:
+        raise Usage(f"no {configmod.PATH} in {tree}; the work plugin's session start walks you through setting one up")
+    except ValueError as e:
+        raise Usage(f"{configmod.PATH} is invalid: {e}")
+
+
+def run(args):
+    tree = os.path.abspath(args.tree) if args.tree else gitutil.tree_of(os.getcwd())
+
+    if args.verb == "config":
+        if args.action == "validate":
+            if not configmod.exists(tree):
+                raise Usage(f"no {configmod.PATH} in {tree}")
+            try:
+                errors = configmod.validate(configmod.read(tree))
+            except ValueError as e:
+                errors = [str(e)]
+            if errors:
+                raise Usage("invalid: " + "; ".join(errors))
+            return {"valid": True, "path": configmod.PATH}
+        return _load(tree).to_dict()
+
+    cfg = _load(tree)
+    backend = for_config(cfg)
+    v = args.verb
+
+    if v == "capabilities":
+        return backend.capabilities()
+    if v == "whoami":
+        return backend.whoami()
+    if v == "list":
+        items = backend.list_items(states=args.state, project=args.project, mine=args.mine,
+                                   query=args.query, no_project=args.no_project)
+        return [i.to_dict(full=False) for i in items]
+    if v == "get":
+        out = backend.get_item(args.id).to_dict()
+        if args.comments:
+            out["comments"] = [c.to_dict() for c in backend.comments(args.id)]
+        return out
+    if v == "create":
+        description = _stdin() if args.description_stdin else ""
+        return backend.create_item(args.title, description=description, state=args.state,
+                                   project=args.project, blocked_by=args.blocked_by).to_dict()
+    if v == "edit":
+        description = _stdin() if args.description_stdin else None
+        if args.title is None and args.project is None and not args.no_project and description is None:
+            raise Usage("nothing to change: pass --title, --project, --no-project or --description-stdin")
+        return backend.edit_item(args.id, title=args.title, project=args.project,
+                                 clear_project=args.no_project, description=description).to_dict()
+    if v == "move":
+        return backend.move(args.id, args.state)
+    if v == "claim":
+        return backend.claim(args.id)
+    if v == "comment":
+        return backend.add_comment(args.id, _stdin(), edit=args.edit).to_dict()
+    if v == "link":
+        return backend.set_blocker(args.id, args.blocked_by, remove=args.remove).to_dict(full=False)
+    if v == "tick":
+        return backend.tick(args.id, args.box, checked=not args.uncheck)
+    if v == "queue":
+        return queue.build(backend.list_projects(), backend.list_items(),
+                           marker.claimed_ids(tree), only_project=args.project)
+
+    a = args.action
+    if a == "list":
+        return [p.to_dict(full=False) for p in backend.list_projects(statuses=args.status)]
+    if a == "get":
+        return backend.get_project(args.id).to_dict()
+    if a == "create":
+        description = _stdin() if args.description_stdin else ""
+        return backend.create_project(args.name, args.status, done_when=args.done_when,
+                                      description=description, priority=args.priority).to_dict()
+    if a == "edit":
+        description = _stdin() if args.description_stdin else None
+        return backend.edit_project(args.id, name=args.name, done_when=args.done_when,
+                                    description=description, priority=args.priority,
+                                    start=args.start, target=args.target).to_dict()
+    if a == "move":
+        return backend.move_project(args.id, args.status)
+    if a == "comment":
+        return backend.add_project_comment(args.id, _stdin()).to_dict()
+    raise Usage(f"unknown verb {v}")
+
+
+def _text(value):
+    if isinstance(value, list):
+        lines = []
+        for entry in value:
+            if isinstance(entry, dict) and "title" in entry:
+                where = f"  ({entry['project']})" if entry.get("project") else ""
+                lines.append(f"{entry['id']}  [{entry.get('state', '')}]  {entry['title']}{where}")
+            elif isinstance(entry, dict) and "name" in entry:
+                lines.append(f"{entry['id']}  [{entry.get('status', '')}]  {entry['name']}")
+            else:
+                lines.append(json.dumps(entry, ensure_ascii=False))
+        return "\n".join(lines)
+    return json.dumps(value, indent=2, ensure_ascii=False)
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        result = run(args)
+    except WorkItemError as e:
+        print(json.dumps(e.to_dict(), ensure_ascii=False))
+        print(f"work-item: {e.message}" + (f" (instead: {e.instead})" if e.instead else ""), file=sys.stderr)
+        return e.code
+    print(_text(result) if args.format == "text" else json.dumps(result, indent=2, ensure_ascii=False))
+    return 0

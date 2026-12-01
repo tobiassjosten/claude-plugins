@@ -1,0 +1,143 @@
+"""The files backend, verb by verb, through the CLI as skills call it."""
+
+import os
+import unittest
+
+import support
+from support import cli
+from workitem import errors
+
+ANATOMY = """## Context
+Why.
+
+## Acceptance Criteria
+- [ ] Returns rows
+- [ ] Has a test
+
+## Definition of Done
+- [ ] Verification passes
+"""
+
+
+class FilesTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = support.Repo("files", worktree=True)
+        self.tree = self.repo.main
+        cli(self.tree, "project", "create", "--name", "Billing export", "--status", "now",
+            "--done-when", "CSV: downloadable", "--priority", "2")
+        cli(self.tree, "project", "create", "--name", "Search", "--status", "now", "--priority", "1")
+        cli(self.tree, "project", "create", "--name", "Onboarding", "--status", "next")
+
+    def tearDown(self):
+        self.repo.cleanup()
+
+    def create(self, title, *args, body=ANATOMY):
+        code, item = cli(self.tree, "create", "--title", title, "--description-stdin", *args, stdin=body)
+        self.assertEqual(code, 0, item)
+        return item
+
+    def test_create_and_get(self):
+        item = self.create("Add endpoint", "--project", "billing-export", "--state", "todo")
+        self.assertEqual((item["id"], item["state"], item["project"]), ("W-1", "todo", "billing-export"))
+        self.assertEqual(item["path"], os.path.join("work", "W-1-add-endpoint.md"))
+        _, got = cli(self.tree, "get", "W-1")
+        self.assertEqual(got["description"], ANATOMY.strip("\n"))
+        self.assertIn("created", got)
+
+    def test_queued_items_need_a_project(self):
+        code, _ = cli(self.tree, "create", "--title", "x", "--state", "todo")
+        self.assertEqual(code, errors.USAGE)
+        self.create("Pool item")
+        self.assertEqual(cli(self.tree, "move", "W-1", "todo")[0], errors.USAGE)
+
+    def test_claim_assigns_and_reads_back(self):
+        self.create("Add endpoint", "--project", "billing-export", "--state", "todo")
+        code, item = cli(self.tree, "claim", "W-1")
+        self.assertEqual((code, item["state"], item["assignee"]), (0, "in_progress", "Tester"))
+        _, mine = cli(self.tree, "list", "--mine", "--state", "in_progress,in_review")
+        self.assertEqual([i["id"] for i in mine], ["W-1"])
+
+    def test_comments_and_editing_the_plan(self):
+        self.create("Add endpoint", "--project", "billing-export")
+        _, c1 = cli(self.tree, "comment", "W-1", stdin="Plan: one")
+        cli(self.tree, "comment", "W-1", stdin="Progress\n\nwith a paragraph")
+        _, edited = cli(self.tree, "comment", "W-1", "--edit", c1["id"], stdin="Plan: two")
+        self.assertEqual(edited["body"], "Plan: two")
+        _, got = cli(self.tree, "get", "W-1", "--comments")
+        self.assertEqual([c["body"] for c in got["comments"]], ["Plan: two", "Progress\n\nwith a paragraph"])
+        self.assertEqual(got["description"], ANATOMY.strip("\n"))
+        self.assertEqual(cli(self.tree, "comment", "W-1", "--edit", "c9", stdin="x")[0], errors.NOT_FOUND)
+        self.assertEqual(cli(self.tree, "comment", "W-1", stdin="  ")[0], errors.USAGE)
+
+    def test_tick_keeps_the_log(self):
+        self.create("Add endpoint", "--project", "billing-export")
+        cli(self.tree, "comment", "W-1", stdin="- [ ] a box in a comment is not a criterion")
+        code, body = cli(self.tree, "tick", "W-1", "has a test")
+        self.assertEqual((code, body["box"]["section"]), (0, "Acceptance Criteria"))
+        _, got = cli(self.tree, "get", "W-1", "--comments")
+        self.assertIn("- [x] Has a test", got["description"])
+        self.assertEqual(len(got["comments"]), 1)
+
+    def test_link_and_queue(self):
+        self.create("Schema", "--project", "billing-export", "--state", "todo")
+        self.create("Endpoint", "--project", "billing-export", "--state", "todo", "--blocked-by", "W-1")
+        self.create("Index", "--project", "search", "--state", "todo")
+        self.create("Placeholder", "--project", "search", "--state", "todo",
+                    body="Not ready — placeholder: waiting on copy\n")
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-3", "W-1"])
+        cli(self.tree, "move", "W-1", "done")
+        _, q = cli(self.tree, "queue", "--project", "billing-export")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-2"])
+        _, item = cli(self.tree, "link", "W-2", "--blocked-by", "W-1", "--remove")
+        self.assertNotIn("blocked_by", item)
+
+    def test_queue_honours_markers_from_every_tree(self):
+        self.create("Schema", "--project", "billing-export", "--state", "todo")
+        self.repo.mark(self.repo.worktree, "W-1", source="files")
+        _, q = cli(self.tree, "queue")
+        self.assertEqual(q["ready"], [])
+        self.assertEqual(q["next_project"]["id"], "onboarding")
+
+    def test_edit(self):
+        self.create("Add endpoint", "--project", "billing-export")
+        _, item = cli(self.tree, "edit", "W-1", "--title", "Add the endpoint", "--project", "search")
+        self.assertEqual((item["title"], item["project"]), ("Add the endpoint", "search"))
+        cli(self.tree, "move", "W-1", "todo")
+        self.assertEqual(cli(self.tree, "edit", "W-1", "--no-project")[0], errors.USAGE)
+        self.assertEqual(cli(self.tree, "edit", "W-1")[0], errors.USAGE)
+
+    def test_every_state_reads_back(self):
+        self.create("Add endpoint", "--project", "billing-export")
+        for state in ("todo", "in_progress", "in_review", "done", "canceled", "backlog"):
+            code, item = cli(self.tree, "move", "W-1", state)
+            self.assertEqual((code, item["state"]), (0, state))
+
+    def test_projects(self):
+        _, projects = cli(self.tree, "project", "list", "--status", "now")
+        self.assertEqual([p["id"] for p in projects], ["billing-export", "search"])
+        _, project = cli(self.tree, "project", "edit", "billing-export", "--start", "2026-11-30",
+                         "--target", "2026-12-07", "--priority", "3")
+        self.assertEqual((project["start"], project["target"], project["priority"]),
+                         ("2026-11-30", "2026-12-07", 3))
+        self.assertEqual(project["done_when"], "CSV: downloadable")
+        _, c = cli(self.tree, "project", "comment", "billing-export", stdin="Done-when checked with the user")
+        self.assertEqual(c["id"], "c1")
+        _, project = cli(self.tree, "project", "move", "billing-export", "done")
+        self.assertEqual(project["status"], "done")
+        self.assertEqual(cli(self.tree, "project", "create", "--name", "Search", "--status", "now")[0],
+                         errors.USAGE)
+
+    def test_files_without_frontmatter_are_ignored(self):
+        self.repo.write(self.tree, "work/README.md", "# How we track work\n")
+        _, items = cli(self.tree, "list")
+        self.assertEqual(items, [])
+
+    def test_whoami_and_capabilities(self):
+        self.assertEqual(cli(self.tree, "whoami")[1], {"name": "Tester"})
+        _, caps = cli(self.tree, "capabilities")
+        self.assertEqual(caps["unsupported"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()
