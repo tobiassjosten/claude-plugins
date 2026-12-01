@@ -1,0 +1,14 @@
+.PHONY: check validate names test
+
+# Everything a change must pass; CI runs the same target.
+check: validate names test
+
+validate:
+	claude plugin validate .
+	@for plugin in plugins/*/; do echo "claude plugin validate $$plugin"; claude plugin validate "$$plugin" || exit 1; done
+
+names:
+	python3 scripts/check-names.py
+
+test:
+	@for tests in plugins/*/tests; do echo "unittest $$tests"; (cd "$$tests" && python3 -m unittest discover -q) || exit 1; done
