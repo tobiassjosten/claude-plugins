@@ -137,20 +137,29 @@ def _listing(items):
 
 def adhoc_notice(fields):
     what = one_line(fields.get("TITLE") or fields.get("ID") or "unnamed")
-    return (f"This tree is in ad hoc mode, which the user started: {what}. No work item backs it, so "
+    return (f"This tree's marker puts it in ad hoc mode: {what}. No work item backs it, so "
             "the item bookkeeping is waived — no claim, plan comment, ticks, in_review or done. "
             "Everything else holds: commit only when the user says so, never file an item without "
             "approval, and nothing but this change in this tree. If the work grows into something "
             "worth tracking, propose an item; once it is approved, filed and claimed, rebind the tree "
-            "to it.")
+            "to it with `task-marker.sh rebind`, which the user's approval of the item prompts.")
 
 
 def status(cfg, tree):
     """This tree's binding and the in-flight work, as context text."""
-    mine = marker.this_tree(tree)
+    git_dir = gitutil.git_dir(tree)
+    mine = marker.in_git_dir(git_dir) if git_dir else {}
+    out, unknown = [], mine is None
+    if unknown:
+        # Never let an unreadable marker read as an unbound tree.
+        out.append(f"This tree's task marker ({os.path.join(git_dir, 'task.txt')}) could not be "
+                   "read, so which item it is bound to is unknown. Check it with "
+                   "`task-marker.sh get` before planning or starting anything.")
+        mine = {}
     adhoc = marker.is_adhoc(mine)
     claimed = "" if adhoc else one_line(mine.get("ID", ""))
-    out = [adhoc_notice(mine)] if adhoc else []
+    if adhoc:
+        out.append(adhoc_notice(mine))
 
     try:
         backend = for_config(cfg)
@@ -184,12 +193,15 @@ def status(cfg, tree):
             out.append(f"This tree is bound to {claimed}. " + board_notice(e, cfg))
 
     others = [i for i in inflight if i.id != claimed]
-    if others:
+    if others and unknown:
+        out.append("In flight and assigned to you — one may be this tree's own:\n" +
+                   _listing(others))
+    elif others:
         out.append("In flight and assigned to you, not claimed by this tree:\n" + _listing(others) +
                    "Another tree may be working one — that is normal — but this hook reads only this "
                    "tree's marker, so one may equally be claimed by nobody. Check `task-marker.sh list` "
                    "before assuming it is handled.")
-    elif adhoc:
+    elif adhoc or unknown:
         pass
     elif not claimed and inflight_known:
         out.append("Nothing is in flight for you, and this tree claims no item.")

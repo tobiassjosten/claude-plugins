@@ -1,4 +1,5 @@
-"""Read the per-tree task markers that bind a tree to its one work item.
+"""Read the per-tree task markers that bind a tree to its one work item, or
+to ad hoc mode.
 
 A marker sits at `$(git rev-parse --absolute-git-dir)/task.txt` as `KEY: value`
 lines (SOURCE, ID, TITLE, BRANCH, …), written only by task-marker.sh. This module
@@ -14,6 +15,7 @@ import glob
 import os
 
 from . import gitutil
+from .errors import MarkerUnreadable
 
 
 def parse(text):
@@ -26,17 +28,25 @@ def parse(text):
 
 
 def _read(path):
+    """The marker fields at `path`, {} when there is no marker. A marker that
+    is there but cannot be read raises, because reading it as no claim would
+    offer its item to another tree."""
     try:
         with open(path, encoding="utf-8") as f:
             return parse(f.read())
-    except OSError:
+    except FileNotFoundError:
         return {}
+    except (OSError, UnicodeDecodeError) as e:
+        raise MarkerUnreadable(f"task marker {path} cannot be read: {e}") from e
 
 
-def this_tree(tree):
-    """This tree's marker fields, or {} when it claims nothing."""
-    gd = gitutil.git_dir(tree)
-    return _read(os.path.join(gd, "task.txt")) if gd else {}
+def in_git_dir(git_dir):
+    """The marker fields in `git_dir`: {} when it holds no marker, None when a
+    marker is there but cannot be read, so a caller can tell the two apart."""
+    try:
+        return _read(os.path.join(git_dir, "task.txt"))
+    except MarkerUnreadable:
+        return None
 
 
 def all_trees(tree):

@@ -65,3 +65,10 @@ class BackendError(WorkItemError):
 class ReadBackMismatch(WorkItemError):
     code = READ_BACK
     kind = "read_back_mismatch"
+
+
+class MarkerUnreadable(WorkItemError):
+    """A tree's task marker is there but cannot be read, so which items the
+    trees claim is unknown."""
+    code = BACKEND
+    kind = "marker_unreadable"
