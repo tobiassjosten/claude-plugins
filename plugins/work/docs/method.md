@@ -6,7 +6,7 @@ Each rule is marked **fixed** (part of the method; a project that wants it other
 
 ## Two roles
 
-**Fixed.** The **user** decides what gets built, approves plans and reviews results. **Claude** researches, plans, implements and verifies. Every gate below is a point where Claude stops for the user, and the user's approval at it is recorded on the board, so the board says where each item stands without asking anyone.
+**Fixed.** The **user** decides what gets built, approves plans and reviews results. **Claude** researches, plans, implements and verifies. Every gate in the lifecycle below is a point where Claude stops for the user, and the user's approval at it is recorded on the board, so the board says where each item stands without asking anyone.
 
 ## The board
 
@@ -216,17 +216,17 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 
 - **Waived:** the item, and with it the claim, the plan comment, the ticks, in_review and done.
 - **Kept:** commit only on the user's instruction, finished through `/commit` or `/ship`; never file an item without approval; one change per tree.
-- **Graduating:** when ad hoc work grows into something worth tracking, Claude proposes an item; once it is approved, filed and claimed, the tree is rebound to it and keeps its work.
-- **It ends with the tree:** finishing it clears the marker.
+- **Graduating:** when ad hoc work grows into something worth tracking, Claude proposes an item; once it is approved, filed and claimed, the tree is rebound to it (`task-marker.sh rebind`, which that approval prompts) and keeps its work.
+- **It ends with the tree:** removing the tree takes the marker with it; a tree that stays clears it with `task-marker.sh clear` once the change has landed.
 
-*Why.* Hard rule 1 is what keeps the board true: a change no item backs is work nobody planned, reviewed against criteria or can find later. Most of the time that rigour pays; for a typo or a spike it only adds ceremony, and ceremony people route around erodes the rule for everything else. An explicit, per-tree exception keeps the default strict and the exception visible — in the marker, the status line and every session-start report. **Only the user starts it**: the skill cannot be invoked by Claude, and the rules forbid binding `adhoc` by hand, because an exception Claude could grant itself would be no default at all. Nothing mechanically stops a `task-marker.sh set --source adhoc` through Bash; the transcript shows it.
+*Why.* Hard rule 1 is what keeps the board true: a change no item backs is work nobody planned, reviewed against criteria or can find later. Most of the time that rigour pays; for a typo or a spike it only adds ceremony, and ceremony people route around erodes the rule for everything else. An explicit, per-tree exception keeps the default strict and the exception visible — in the marker and every session-start report. **Only the user starts it**: the skill cannot be invoked by Claude, and the rules forbid binding `adhoc` by hand, because an exception Claude could grant itself would be no default at all. Nothing mechanically stops an `adhoc` marker written through Bash or straight into the git directory; the transcript shows it.
 
 ## The gates
 
-**Fixed.** Two hooks enforce the hard rules, reading only local state:
+**Fixed.** Two hooks enforce the lifecycle's gates and hard rules, reading only local state. Unlike the lifecycle's gates they never stop for the user; they refuse the tool call and say why:
 
-- **The edit gate** refuses a write to a file a commit could carry — inside a repository, outside its git directory, not ignored by git — when the file's tree is bound to nothing. It decides on the target file's tree, so a write into another tree answers to that tree's marker. Writes through Bash (`sed -i`, a redirect) pass it unseen; the rule still applies to them.
-- **The plan gate** refuses a plan that lacks its bookkeeping: the claim where the source supports claiming, and the bind always. In a plan for several items, every section headed by an item id carries its own. A plan in an ad hoc tree or a tree already bound passes, and so does one stating "no work item applies" — board work that changes no files, which the edit gate still covers.
+- **The edit gate** refuses a write to a file a commit could carry — inside a repository, outside its git directory, not ignored by git — when the file's tree is bound to nothing, in a repository with a valid binding. It decides on the file the write changes, symlinks resolved, and on that file's tree, so a write into another tree answers to that tree's marker. Writes through Bash (`sed -i`, a redirect) pass it unseen; the rule still applies to them.
+- **The plan gate** refuses a plan that lacks its bookkeeping: the claim where the source supports claiming, and the bind always. In a plan for several items, headed by their ids — bare or linked — every item carries its own under one of its headings, except the item the tree is already bound to. In an already bound tree, a plan for one other item is refused, since that item needs a tree of its own, and a plan for several has their items checked. A plan in an ad hoc tree passes, so does one in an already bound tree for its own item, and so does one with "No work item applies." on a line of its own, outside every item's section and code fence — board work that changes no files, which the edit gate still covers.
 
 ## Rejected alternatives
 

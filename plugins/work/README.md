@@ -68,7 +68,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | 3 | unsupported by this backend — the JSON's `instead` says what to do |
 | 4 | credential missing |
 | 5 | credential rejected |
-| 6 | backend unreachable or erroring |
+| 6 | backend unreachable or erroring, or a tree's task marker unreadable |
 | 7 | read-back mismatch: the change did not take |
 
 ## Hooks
@@ -76,9 +76,9 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 - **SessionStart** (startup, resume, clear, compact): with no binding, the setup brief; with an invalid one, its errors; otherwise the always-on rules, this tree's task marker and item, the in-flight items assigned to you, and a notice whenever the board could not be read — an unreadable board must never look like an empty one.
 - **SubagentStart**: the always-on rules alone, because a subagent does not see session-start context.
 - **PreToolUse on `Write|Edit|NotebookEdit`, the edit gate**: refuses a write to a file a commit could carry when that file's tree is bound to no work item and is not in ad hoc mode. Silent outside a repository, inside the git directory, for ignored files, and with no valid binding (so setup can write it). Writes through Bash are not gated.
-- **PreToolUse on `ExitPlanMode`, the plan gate**: refuses a plan without its bookkeeping — `work-item claim` where the source claims, and `task-marker.sh set` always — or, in a plan for several items, a section headed by an item id without its own. Passes in an ad hoc or already bound tree, and for a plan stating "no work item applies".
+- **PreToolUse on `ExitPlanMode`, the plan gate**: refuses a plan without its bookkeeping — `work-item claim` where the source claims, and `task-marker.sh set` always — or, in a plan for several items headed by their ids (bare or linked), an item without its own under any of its headings, other than the item this tree is already bound to. In an already bound tree, refuses a plan for one other item, which needs a tree of its own, and checks the items of a plan for several. Passes in an ad hoc tree, in an already bound tree for its own item, and for a plan with "No work item applies." on a line of its own, outside every item's section and code fence.
 
-All of them fail open: a session starts, and a tool call goes ahead, whatever goes wrong. The gates read local state only.
+All of them fail open: an error inside a hook, or a failing git call, never stops a session or a tool call. The gates read local state only.
 
 ## Ad hoc mode
 

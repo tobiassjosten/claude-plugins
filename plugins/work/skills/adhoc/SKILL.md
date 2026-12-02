@@ -11,15 +11,15 @@ The user typed `/work:adhoc $ARGUMENTS`. That is the only way into ad hoc mode: 
 ## Steps
 
 1. **A description.** If `$ARGUMENTS` is empty, ask the user in one line what the change is, and use the answer below.
-2. **This tree's binding.** Run `sh ~/.claude/skills/task-marker.sh get`.
-   - **Bound to a work item:** stop. The tree is that item's for its life, so ad hoc work needs a tree of its own. Say so, and name the item with its title and link (`work-item get <id>`).
-   - **Already ad hoc:** say it is, with its title, and stop.
+2. **Its tree.** Where the project isolates work in trees and this session is in the main checkout, first enter a new tree named for the change by `~/.claude/skills/workspace-tree.md`, and run the rest from there — whatever the main checkout is bound to, the new tree is free. A session already in a linked worktree stays in it. A project that describes no isolation is worked in place.
+3. **This tree's binding.** Run `sh ~/.claude/skills/task-marker.sh get`.
+   - **Bound to a work item:** stop. The tree is that item's for its life, so ad hoc work needs a tree of its own. Say so, name the item with its title and link (`work-item get <id>`), and give the way on: where the project isolates work in trees, `/work:adhoc` from the main checkout opens a new tree; where it does not, finish that item first.
+   - **Already ad hoc:** say it is, with its title, and stop. If the user described a different change, that change needs its own tree, by the same way on.
    - **Unbound:** go on.
-3. **Its tree.** Where the project isolates work in trees and this session is in the main checkout, first enter a tree named for the change by `~/.claude/skills/workspace-tree.md`, and run the rest from there. A session already in a linked worktree stays in it. A project that describes no isolation is worked in place.
-4. **Bind.** `sh ~/.claude/skills/task-marker.sh set --source adhoc --id <slug> --title "<description>"`, with `<slug>` a short kebab-case form of the description.
+4. **Bind.** `sh ~/.claude/skills/task-marker.sh set --source adhoc --id <slug> --title '<description>'`, with `<slug>` a short kebab-case form of the description. Single-quote the title, writing each `'` in it as `'\''`, so the shell passes the description through untouched.
 5. **Report**, in a few lines:
    - **Waived:** the work item, and with it the claim, the plan comment, the ticks, in_review and done.
    - **Still holds:** commit only when the user says so, finishing through `/commit` or `/ship`; never file an item without the user's approval; nothing but this change in this tree.
    - **Graduating:** if the work grows into something worth tracking, propose an item; once the user approves it and it is filed and claimed, rebind this tree to it with `task-marker.sh rebind`, which that approval covers.
 
-Ad hoc mode ends with the tree: `/ship` clears the marker once the change is on the default branch, or the user asks for `sh ~/.claude/skills/task-marker.sh clear`.
+Ad hoc mode ends with the tree: removing the tree takes the marker with it, and a tree that stays is cleared with `sh ~/.claude/skills/task-marker.sh clear` once the change has landed.
