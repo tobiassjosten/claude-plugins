@@ -1,6 +1,7 @@
 .PHONY: check validate names test
 
-# Everything a change must pass; CI runs the same target.
+# Everything a change must pass. CI runs the same targets, the tests on
+# Python 3.9 in a container.
 check: validate names test
 
 validate:
