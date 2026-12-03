@@ -15,7 +15,9 @@ from . import config as configmod
 from . import gitutil, marker, queue
 from .backends import for_config
 from .errors import Usage, WorkItemError
-from .model import ITEM_STATES, PROJECT_STATES
+from .model import ITEM_STATES, PROJECT_STATES, RESOLVED
+
+OPEN = [s for s in ITEM_STATES if s not in RESOLVED]
 
 
 def _states(value, allowed):
@@ -191,7 +193,9 @@ def run(args):
     if v == "tick":
         return backend.tick(args.id, args.box, checked=not args.uncheck)
     if v == "queue":
-        return queue.build(backend.list_projects(), backend.list_items(),
+        # Open items only: a blocker the listing lacks is resolved, which keeps
+        # a tracker's years of done issues out of the read.
+        return queue.build(backend.list_projects(), backend.list_items(states=OPEN),
                            marker.claimed_ids(tree), only_project=args.project)
 
     a = args.action
