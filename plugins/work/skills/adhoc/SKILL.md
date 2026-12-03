@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Ad hoc mode
 
-The user typed `/work:adhoc $ARGUMENTS`. That is the only way into ad hoc mode: it binds this tree to a change with no work item behind it, so the edit gate lets its edits through and the plan gate asks for no claim. The work method's default is that every change to the repository's files is backed by an item; this is the user's deliberate exception to it, made per tree.
+The user typed `/work:adhoc $ARGUMENTS`, which puts this tree in ad hoc mode: it binds this tree to a change with no work item behind it, so the edit gate lets its edits through and the plan gate asks for no claim. The work method's default is that every change to the repository's files is backed by an item; this is the user's deliberate exception to it, made per tree.
 
 ## Steps
 
@@ -19,7 +19,7 @@ The user typed `/work:adhoc $ARGUMENTS`. That is the only way into ad hoc mode: 
 4. **Bind.** `sh ~/.claude/skills/task-marker.sh set --source adhoc --id <slug> --title '<description>'`, with `<slug>` a short kebab-case form of the description. Single-quote the title, writing each `'` in it as `'\''`, so the shell passes the description through untouched.
 5. **Report**, in a few lines:
    - **Waived:** the work item, and with it the claim, the plan comment, the ticks, in_review and done.
-   - **Still holds:** commit only when the user says so, finishing through `/commit` or `/ship`; never file an item without the user's approval; nothing but this change in this tree.
+   - **Still holds:** commit only when the user says so; never file an item without the user's approval; nothing but this change in this tree.
    - **Graduating:** if the work grows into something worth tracking, propose an item; once the user approves it and it is filed and claimed, rebind this tree to it with `task-marker.sh rebind`, which that approval covers.
 
-Ad hoc mode ends with the tree: removing the tree takes the marker with it, and a tree that stays is cleared with `sh ~/.claude/skills/task-marker.sh clear` once the change has landed.
+Ad hoc mode ends with the tree: removing the tree takes the marker with it, and a tree that stays is cleared with `sh ~/.claude/skills/task-marker.sh clear` once the change has landed. `/ship` does not handle an ad hoc marker yet.

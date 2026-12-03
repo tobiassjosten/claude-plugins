@@ -215,9 +215,9 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 **Fixed.** Some changes are too small to file, and some work is exploration whose outcome is not yet an item. For those the user puts a tree in **ad hoc mode** by typing `/work:adhoc <what>`, which binds the tree's marker with `--source adhoc` and the description as its title.
 
 - **Waived:** the item, and with it the claim, the plan comment, the ticks, in_review and done.
-- **Kept:** commit only on the user's instruction, finished through `/commit` or `/ship`; never file an item without approval; one change per tree.
+- **Kept:** commit only on the user's instruction; never file an item without approval; one change per tree.
 - **Graduating:** when ad hoc work grows into something worth tracking, Claude proposes an item; once it is approved, filed and claimed, the tree is rebound to it (`task-marker.sh rebind`, which that approval prompts) and keeps its work.
-- **It ends with the tree:** removing the tree takes the marker with it; a tree that stays clears it with `task-marker.sh clear` once the change has landed.
+- **It ends with the tree:** removing the tree takes the marker with it; a tree that stays clears it with `task-marker.sh clear` once the change has landed. `/ship` does not handle an ad hoc marker yet.
 
 *Why.* Hard rule 1 is what keeps the board true: a change no item backs is work nobody planned, reviewed against criteria or can find later. Most of the time that rigour pays; for a typo or a spike it only adds ceremony, and ceremony people route around erodes the rule for everything else. An explicit, per-tree exception keeps the default strict and the exception visible — in the marker and every session-start report. **Only the user starts it**: the skill cannot be invoked by Claude, and the rules forbid binding `adhoc` by hand, because an exception Claude could grant itself would be no default at all. Nothing mechanically stops an `adhoc` marker written through Bash or straight into the git directory; the transcript shows it.
 

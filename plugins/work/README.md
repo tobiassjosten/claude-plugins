@@ -68,7 +68,8 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | 3 | unsupported by this backend — the JSON's `instead` says what to do |
 | 4 | credential missing |
 | 5 | credential rejected |
-| 6 | backend unreachable or erroring, or a tree's task marker unreadable |
+| 6 | backend unreachable or erroring |
+| 8 | a tree's task marker is there but unreadable |
 | 7 | read-back mismatch: the change did not take |
 
 ## Hooks
@@ -82,7 +83,7 @@ All of them fail open: an error inside a hook, or a failing git call, never stop
 
 ## Ad hoc mode
 
-`/work:adhoc <what>` puts this tree in ad hoc mode, for a small change or exploratory work with no item behind it: the item bookkeeping is waived, and committing on instruction, approving items and one change per tree still hold. Only the user can start it — the skill sets `disable-model-invocation` — and it ends with the tree. See [the method](docs/method.md#ad-hoc-mode).
+`/work:adhoc <what>` puts this tree in ad hoc mode, for a small change or exploratory work with no item behind it: the item bookkeeping is waived, and committing on instruction, approving items and one change per tree still hold. Only the user starts it: the skill sets `disable-model-invocation`, and the rules forbid Claude binding a tree to `adhoc` itself. It ends with the tree. `/ship` does not handle an ad hoc marker yet. See [the method](docs/method.md#ad-hoc-mode).
 
 ## Development
 
