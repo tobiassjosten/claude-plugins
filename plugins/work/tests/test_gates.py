@@ -59,6 +59,11 @@ class EditGateTest(unittest.TestCase):
     def test_ad_hoc_is_allowed(self):
         self.repo.mark(self.repo.main, "fix-typo", "Fix a typo", source="AdHoc")
         self.assertIsNone(self.edit(os.path.join(self.repo.main, "README.md")))
+        # Ad hoc mode alone allows it, whatever the source's case, id or none.
+        gd = support.git(self.repo.main, "rev-parse", "--absolute-git-dir")
+        with open(os.path.join(gd, "task.txt"), "w", encoding="utf-8") as f:
+            f.write("SOURCE: AdHoc\nTITLE: Fix a typo\n")
+        self.assertIsNone(self.edit(os.path.join(self.repo.main, "README.md")))
 
     def test_an_unreadable_marker_is_silence(self):
         gd = support.git(self.repo.main, "rev-parse", "--absolute-git-dir")
@@ -189,10 +194,28 @@ class PlanGateTest(unittest.TestCase):
     def test_passes(self):
         self.assertIsNone(self.plan("Groom the board.\n\nNo work item applies."))
         self.assertIsNone(self.plan("Groom the board.\n\n**No work item applies.**\n"))
-        self.repo.mark(self.repo.main, "spike", "Spike", source="adhoc")
-        self.assertIsNone(self.plan("Try it out."))
         self.repo.mark(self.repo.main, "W-1", "Bound")
         self.assertIsNone(self.plan("Re-plan the rest."))
+
+    def test_an_ad_hoc_tree_passes_any_plan(self):
+        self.repo.mark(self.repo.main, "spike", "Spike", source="AdHoc")
+        self.assertIsNone(self.plan("## W-2 Other\n\nDo.\n"))
+        self.assertIsNone(self.plan("## W-2 A\n\nDo.\n\n## W-3 B\n\nDo.\n"))
+
+    def test_every_deny_names_the_escape_for_board_work(self):
+        reasons = [self.plan("Just edit it."), self.plan("## W-2 A\n\nDo.\n\n## W-3 B\n\nDo.\n")]
+        self.repo.mark(self.repo.main, "W-1", "Bound")
+        reasons.append(self.plan("## W-2 Other\n\nDo.\n"))
+        for decision in reasons:
+            self.assertIn("says \"No work item applies.\" on a line of its own",
+                          decision["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(self.plan("Groom them.\n\nNo work item applies.\n\n"
+                                    "## W-2 A\n\nReword.\n\n## W-3 B\n\nSplit.\n"))
+
+    def test_only_level_two_and_three_headings_open_a_section(self):
+        text = ("# W-1 Wave\n\n## W-2 A\n\n" + CLAIM.format(id="W-2") + "\n\n#### W-4 Note\n\n"
+                "Later.\n\n## W-3 B\n\n" + CLAIM.format(id="W-3") + "\n")
+        self.assertIsNone(self.plan(text))
 
     def test_bound_tree_still_checks_a_wave(self):
         self.repo.mark(self.repo.main, "W-1", "Bound")
@@ -325,12 +348,15 @@ class PlanGateTest(unittest.TestCase):
         self.repo.configure("files")
         self.assertIsNone(gates.plan_decision({"cwd": self.repo.main, "tool_input": {}}))
 
-    def linear(self, team):
+    def tracker(self, backend, block):
         self.repo.write(self.repo.main, ".claude/work-item-source.json", json.dumps({
-            "version": 1, "backend": "linear", "linear": {"team": team},
+            "version": 1, "backend": backend, backend: block,
             "states": {s: s for s in ("backlog", "todo", "in_progress", "in_review", "done", "canceled")},
             "project_states": {s: s for s in ("later", "next", "now", "done", "dropped")},
         }))
+
+    def linear(self, team):
+        self.tracker("linear", {"team": team})
 
     def test_a_linear_team_key_or_the_bound_key_narrows_sections(self):
         headings = "## UTF-8 handling\n\nx\n\n## SHA-256 sums\n\ny\n"
@@ -342,11 +368,7 @@ class PlanGateTest(unittest.TestCase):
         self.assertIsNone(self.plan("# Re-plan ENG-5\n\n" + headings))
 
     def test_a_planned_tracker_claims_and_uses_tracker_keys(self):
-        self.repo.write(self.repo.main, ".claude/work-item-source.json", json.dumps({
-            "version": 1, "backend": "linear", "linear": {"team": "Engineering"},
-            "states": {s: s for s in ("backlog", "todo", "in_progress", "in_review", "done", "canceled")},
-            "project_states": {s: s for s in ("later", "next", "now", "done", "dropped")},
-        }))
+        self.linear("Engineering")
         from workitem import config
         self.assertEqual(gates._backend_shape(config.load(self.repo.main)), (True, DEFAULT_ID_PATTERN))
         reason = self.plan("## ABC-12 Thing\n\n" + BIND.format(id="ABC-12") +
@@ -355,11 +377,7 @@ class PlanGateTest(unittest.TestCase):
         self.assertIn("ABC-12: the claim", reason)
 
     def test_jira_sections_follow_the_project_key(self):
-        self.repo.write(self.repo.main, ".claude/work-item-source.json", json.dumps({
-            "version": 1, "backend": "jira", "jira": {"site": "x.atlassian.net", "project_key": "WEB"},
-            "states": {s: s for s in ("backlog", "todo", "in_progress", "in_review", "done", "canceled")},
-            "project_states": {s: s for s in ("later", "next", "now", "done", "dropped")},
-        }))
+        self.tracker("jira", {"site": "x.atlassian.net", "project_key": "WEB"})
         steps = "\n\n1. `work-item claim WEB-1`, then `task-marker.sh set --source jira --id WEB-1`."
         self.assertIsNone(self.plan("## UTF-8 handling\n\nx\n\n### SHA-256 sums\n\ny" + steps))
 
@@ -402,6 +420,15 @@ class AdHocTest(unittest.TestCase):
         self.assertIn("Treat the board as unknown", text)
         self.assertNotIn("This tree is bound to", text.split("## Now", 1)[1])
 
+    def test_a_bound_tree_on_an_unreadable_board_names_its_item(self):
+        self.repo.write(self.repo.main, ".claude/work-item-source.json",
+                        '{"version": 1, "backend": "backlog"}')
+        self.repo.mark(self.repo.main, "T-7", "Seven")
+        _, text = support.hook("session_start.py", {"cwd": self.repo.main})
+        now = text.split("## Now", 1)[1]
+        self.assertIn("Treat the board as unknown", now)
+        self.assertIn("This tree is bound to T-7.", now)
+
     def test_session_start_never_reads_an_unreadable_marker_as_none(self):
         gd = support.git(self.repo.main, "rev-parse", "--absolute-git-dir")
         os.makedirs(os.path.join(gd, "task.txt"))
@@ -430,20 +457,23 @@ class AdHocTest(unittest.TestCase):
             f.write(b"SOURCE: todo\nID: T-1\xff\n")
         with self.assertRaises(MarkerUnreadable) as caught:
             marker.claimed_ids(self.repo.main)
-        self.assertIn(os.path.join(gd, "task.txt"), caught.exception.message)
+        self.assertEqual(caught.exception.message.count(os.path.join(gd, "task.txt")), 1)
 
     def test_an_unopenable_marker_fails_loudly_rather_than_unclaimed(self):
         gd = support.git(self.repo.worktree, "rev-parse", "--absolute-git-dir")
         os.makedirs(os.path.join(gd, "task.txt"))
         with self.assertRaises(MarkerUnreadable) as caught:
             marker.claimed_ids(self.repo.main)
-        self.assertIn(os.path.join(gd, "task.txt"), caught.exception.message)
+        path = os.path.join(gd, "task.txt")
+        self.assertEqual(caught.exception.message,
+                         f"task marker {path} cannot be read (Is a directory). Leave it in place "
+                         "for the user to repair: deleting it drops that tree's claim.")
 
-    def test_queue_names_an_unreadable_marker_and_exits_nonzero(self):
+    def test_queue_names_an_unreadable_marker_with_its_own_exit_code(self):
         gd = support.git(self.repo.worktree, "rev-parse", "--absolute-git-dir")
         os.makedirs(os.path.join(gd, "task.txt"))
         code, out = support.cli(self.repo.main, "queue")
-        self.assertEqual(code, 6)
+        self.assertEqual(code, 8)
         self.assertEqual(out["error"], "marker_unreadable")
         self.assertIn(os.path.join(gd, "task.txt"), out["message"])
 

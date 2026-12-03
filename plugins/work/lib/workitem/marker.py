@@ -37,7 +37,10 @@ def _read(path):
     except FileNotFoundError:
         return {}
     except (OSError, UnicodeDecodeError) as e:
-        raise MarkerUnreadable(f"task marker {path} cannot be read: {e}") from e
+        reason = e.strerror if isinstance(e, OSError) and e.strerror else str(e)
+        raise MarkerUnreadable(
+            f"task marker {path} cannot be read ({reason}). Leave it in place for the user to "
+            "repair: deleting it drops that tree's claim.") from e
 
 
 def in_git_dir(git_dir):

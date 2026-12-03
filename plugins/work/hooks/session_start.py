@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """SessionStart (startup, resume, clear, compact): inject the work method.
 
-Fails open: whatever goes wrong, the session starts. The one thing it never does
-silently is fail to read the board — see workitem/hookctx.py.
+Fails open: whatever goes wrong, the session starts. What it never does
+silently is fail to read the board or this tree's task marker — see
+workitem/hookctx.py.
 """
 import os
 import sys

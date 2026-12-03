@@ -14,6 +14,7 @@ CREDENTIAL_MISSING = 4
 CREDENTIAL_REJECTED = 5
 BACKEND = 6
 READ_BACK = 7
+MARKER = 8
 
 
 class WorkItemError(Exception):
@@ -70,5 +71,5 @@ class ReadBackMismatch(WorkItemError):
 class MarkerUnreadable(WorkItemError):
     """A tree's task marker is there but cannot be read, so which items the
     trees claim is unknown."""
-    code = BACKEND
+    code = MARKER
     kind = "marker_unreadable"

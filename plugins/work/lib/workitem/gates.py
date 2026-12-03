@@ -30,8 +30,7 @@ import subprocess
 
 from . import config as configmod
 from . import gitutil, marker
-from .backends import for_config
-from .backends.base import DEFAULT_ID_PATTERN
+from .backends import for_config, planned_shape
 from .errors import WorkItemError
 from .hookctx import session_tree
 
@@ -45,6 +44,8 @@ CLAIM_RE = re.compile(r"work-item\s+claim\b")
 BIND_RE = re.compile(r"task-marker(?:\.sh)?\s+set\b")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
 
+ESCAPE_HINT = ("A plan that changes no files, such as board work, says \"No work item applies.\" "
+               "on a line of its own, outside every item's section and code fence")
 ADHOC_HINT = ("or, for a small change or exploratory work, the user types `/work:adhoc <what>` to "
               "put the tree in ad hoc mode. Never start ad hoc mode yourself, and never bind a "
               "tree with --source adhoc")
@@ -209,7 +210,8 @@ def _escaped(lines, live, spans):
                for i, line in enumerate(lines))
 
 
-def missing_steps(text, needs_claim, backend):
+def _missing_steps(text, needs_claim, backend):
+    """The bookkeeping steps `text` lacks, as phrases for a deny reason."""
     out = []
     if needs_claim and not CLAIM_RE.search(text):
         out.append("the claim (`work-item claim <id>`)")
@@ -218,26 +220,13 @@ def missing_steps(text, needs_claim, backend):
     return out
 
 
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]*$")
-
-
 def _backend_shape(cfg, bound=""):
-    """(needs_claim, id_pattern) for the configured backend. For a backend not
-    implemented yet (Linear, Jira, Backlog.md) it assumes claiming and
-    ABC-123-shaped ids, narrowed to a key where one is known: Jira's project
-    key, a Linear team given by its key, or else the key of the item this tree
-    is bound to. A bare ABC-123 pattern also matches headings like UTF-8."""
+    """(needs_claim, id_pattern) for the configured backend, or, for one not
+    implemented yet, the shape the backends package expects of it."""
     try:
         backend = for_config(cfg)
     except WorkItemError:
-        key = ""
-        if cfg.backend == "jira":
-            key = cfg.options.get("project_key", "")
-        elif cfg.backend == "linear" and KEY_RE.match(cfg.options.get("team", "")):
-            key = cfg.options["team"]
-        if not key and re.match(DEFAULT_ID_PATTERN + "$", bound):
-            key = bound.rsplit("-", 1)[0]
-        return True, (re.escape(key) + r"-\d+") if key else DEFAULT_ID_PATTERN
+        return planned_shape(cfg, bound)
     return "claim" in backend.capabilities()["supported"], backend.id_pattern()
 
 
@@ -276,18 +265,16 @@ def plan_decision(payload):
                 f"This tree is bound to {bound}, and the plan is for {other}. A tree serves one "
                 f"item for its life, so {other} needs a tree of its own: plan it there, where its "
                 f"first step claims and binds it. If the plan is for {bound} after all, head it "
-                "with that id or with none.")
-        lacking = missing_steps(plan, needs_claim, cfg.backend)
+                f"with that id or with none. {ESCAPE_HINT}.")
+        lacking = _missing_steps(plan, needs_claim, cfg.backend)
         if not lacking:
             return None
         return deny(
             "The plan lacks its bookkeeping step: " + " and ".join(lacking) + ". By the work "
             f"method, an approved plan's first step {claims}records the plan as a comment where "
             "the source has comments, and binds this tree (`work-item capabilities` says what "
-            "this source does instead). Add the step and resubmit. A plan that changes no files, "
-            "such as board work, says \"No work item applies.\" on a line of its own, outside "
-            "every item's section and code fence; "
-            f"{ADHOC_HINT}.")
+            "this source does instead). Add the step and resubmit. "
+            f"{ESCAPE_HINT}; {ADHOC_HINT}.")
 
     # An item may span several headings; its steps may sit under any of them.
     bodies = {}
@@ -297,7 +284,7 @@ def plan_decision(payload):
     for ident, body in bodies.items():
         if ident == bound:
             continue
-        steps = missing_steps("\n".join(body), needs_claim, cfg.backend)
+        steps = _missing_steps("\n".join(body), needs_claim, cfg.backend)
         if steps:
             lacking.append(f"{ident}: " + " and ".join(steps))
     if not lacking:
@@ -306,4 +293,4 @@ def plan_decision(payload):
         "These items lack their own bookkeeping step — " + "; ".join(lacking) + ". In a plan for "
         f"several items, every item headed by its id {'claims and ' if needs_claim else ''}binds "
         "itself, under any of its headings, each in its own tree. Add the steps to each item named "
-        "and resubmit.")
+        f"and resubmit. {ESCAPE_HINT}.")
