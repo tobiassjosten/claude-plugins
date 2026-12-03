@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import unittest
 
 import support  # noqa: F401 — puts lib/ on the path
@@ -24,6 +25,12 @@ class ValidateTest(unittest.TestCase):
 
     def test_full_linear_is_valid(self):
         self.assertEqual(config.validate(LINEAR), [])
+
+    def test_a_credential_variable_names_its_tracker(self):
+        errors = config.validate(dict(LINEAR, linear={"team": "ENG", "auth_env": "AWS_SECRET_ACCESS_KEY"}))
+        self.assertEqual(errors, ["linear.auth_env: must be an upper-case variable name containing "
+                                  "LINEAR, e.g. LINEAR_API_KEY"])
+        self.assertEqual(config.validate(dict(LINEAR, linear={"team": "ENG", "auth_env": "MY_LINEAR"})), [])
 
     def test_linear_needs_team_and_every_state(self):
         data = dict(LINEAR, linear={}, states={"todo": "Todo"})
@@ -106,6 +113,16 @@ class SchemaInStepTest(unittest.TestCase):
 
     def test_method_keys(self):
         self.assertEqual(set(self.schema["properties"]["method"]["properties"]), set(config.METHOD_DEFAULTS))
+
+    def test_credential_variable_names_agree(self):
+        names = ("LINEAR_API_KEY", "MY_LINEAR", "LINEAR", "JIRA_EMAIL", "AWS_SECRET_ACCESS_KEY",
+                 "linear_api_key", "_LINEAR", "GITHUB_TOKEN")
+        for backend, keys in (("linear", ("auth_env",)), ("jira", ("auth_env", "email_env"))):
+            for key in keys:
+                pattern = self.schema["properties"][backend]["properties"][key]["pattern"]
+                for name in names:
+                    self.assertEqual(bool(re.match(pattern, name)),
+                                     config.credential_name_ok(backend, name), (backend, key, name))
 
 
 if __name__ == "__main__":

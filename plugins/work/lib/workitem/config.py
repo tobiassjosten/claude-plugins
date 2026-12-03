@@ -11,6 +11,7 @@ step.
 
 import json
 import os
+import re
 
 from .model import ITEM_STATES, PROJECT_STATES
 
@@ -32,6 +33,17 @@ BACKEND_KEYS = {
     "todo": {"required": set(), "optional": {"path", "prefix"}},
     "files": {"required": set(), "optional": {"dir", "projects_dir", "prefix"}},
 }
+
+# Keys naming the environment variable a credential is read from. The binding
+# is committed, so whoever writes it picks the variable; requiring the
+# tracker's name in it keeps a binding from pointing the CLI at an unrelated
+# secret such as AWS_SECRET_ACCESS_KEY.
+CREDENTIAL_KEYS = ("auth_env", "email_env")
+
+
+def credential_name_ok(backend, name):
+    return bool(re.fullmatch(r"[A-Z][A-Z0-9_]*", name)) and backend.upper() in name
+
 
 METHOD_DEFAULTS = {"timebox_days": 7, "labels": False, "report": False}
 
@@ -138,6 +150,9 @@ def validate(data):
                 errors.append(f"{backend}.{key}: unknown key")
             elif not isinstance(block[key], str) or not block[key].strip():
                 errors.append(f"{backend}.{key}: must be a non-empty string")
+            elif key in CREDENTIAL_KEYS and not credential_name_ok(backend, block[key]):
+                errors.append(f"{backend}.{key}: must be an upper-case variable name containing "
+                              f"{backend.upper()}, e.g. {BACKEND_DEFAULTS[backend][key]}")
 
     named = backend in NAMED_STATES
     _check_state_map("states", data.get("states"), ITEM_STATES, named, errors)

@@ -16,8 +16,8 @@
       "required": ["team"],
       "properties": {
         "team": { "type": "string", "minLength": 1, "description": "The team's name or key." },
-        "workspace": { "type": "string", "minLength": 1, "description": "The workspace's URL key, for links." },
-        "auth_env": { "type": "string", "minLength": 1, "default": "LINEAR_API_KEY", "description": "The variable holding the developer's personal API key." }
+        "workspace": { "type": "string", "minLength": 1, "description": "Accepted but unused: the linear backend takes links from the API." },
+        "auth_env": { "type": "string", "pattern": "^(LINEAR|[A-Z][A-Z0-9_]*LINEAR)[A-Z0-9_]*$", "default": "LINEAR_API_KEY", "description": "The variable holding the developer's personal API key: an upper-case name containing LINEAR." }
       }
     },
     "jira": {
@@ -28,8 +28,8 @@
         "site": { "type": "string", "minLength": 1, "description": "The Atlassian site, e.g. example.atlassian.net." },
         "project_key": { "type": "string", "minLength": 1 },
         "epic_type": { "type": "string", "minLength": 1, "default": "Epic" },
-        "auth_env": { "type": "string", "minLength": 1, "default": "JIRA_API_TOKEN" },
-        "email_env": { "type": "string", "minLength": 1, "default": "JIRA_EMAIL" }
+        "auth_env": { "type": "string", "pattern": "^(JIRA|[A-Z][A-Z0-9_]*JIRA)[A-Z0-9_]*$", "default": "JIRA_API_TOKEN" },
+        "email_env": { "type": "string", "pattern": "^(JIRA|[A-Z][A-Z0-9_]*JIRA)[A-Z0-9_]*$", "default": "JIRA_EMAIL" }
       }
     },
     "backlog": {
