@@ -40,11 +40,14 @@ class QueueTest(unittest.TestCase):
             Item(id="A-2", title="blocker", state="in_progress", project="a"),
             Item(id="A-3", title="Not ready — placeholder", state="todo", project="a"),
             Item(id="A-4", title="claimed", state="todo", project="a"),
-            Item(id="A-5", title="done blocker", state="todo", project="a", blocked_by=["A-6", "GONE-1"]),
-            Item(id="A-6", title="finished", state="done", project="a"),
         ]
-        result = queue.build(self.projects, items, {"A-4"})
-        self.assertEqual(ids(result), ["A-5"])
+        unblocked = Item(id="A-5", title="unblocked", state="todo", project="a")
+        elsewhere = Item(id="A-6", title="blocked elsewhere", state="todo", project="a", blocked_by=["OPS-9"])
+        self.assertEqual(ids(queue.build(self.projects, items + [unblocked, elsewhere], {"A-4"})), ["A-5"])
+        result = queue.build(self.projects, items + [elsewhere], {"A-4"})
+        reasons = {h["id"]: h["reason"] for w in result["waiting"] for h in w["held"]}
+        self.assertEqual(reasons, {"A-1": "blocked by A-2", "A-3": "placeholder", "A-4": "claimed by a tree",
+                                   "A-6": "blocked by OPS-9"})
 
     def test_waiting_and_next_project(self):
         items = [

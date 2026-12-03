@@ -4,13 +4,12 @@ Work is only picked from Now projects. Across projects the order is project
 priority (unprioritised last, then the source's own order); within a project it
 is blocked-by alone, so unblocked items are interchangeable and the oldest goes
 first. An item's own priority does not order the queue. Placeholders, claimed
-items and items with an unresolved blocker are passed over.
+items and items with a blocker are passed over; a backend lists only an item's
+unresolved blockers, which may lie outside `items`.
 
 In-flight work comes before any of this, but resuming it is the caller's step
 (`list --mine --state in_progress,in_review`), not the queue's.
 """
-
-from .model import RESOLVED
 
 
 def _project_key(project):
@@ -25,10 +24,11 @@ def build(projects, items, claimed, only_project=None):
     """{"ready": [...], "waiting": [...], "next_project": ...}.
 
     `ready` lists pickable items in order, each with its project; `waiting`
-    says for each Now project why it has nothing ready; `next_project` names
-    the top Next project, for when nothing is ready.
+    says for each Now project why it has nothing ready, its `empty` true when
+    `items` holds none of the project's — the CLI passes open items only, so a
+    project with none filed yet or with every item done or canceled;
+    `next_project` names the top Next project, for when nothing is ready.
     """
-    by_id = {item.id: item for item in items}
     now = sorted((p for p in projects if p.status == "now"), key=_project_key)
     if only_project:
         now = [p for p in now if only_project in (p.id, p.name)]
@@ -39,8 +39,7 @@ def build(projects, items, claimed, only_project=None):
         todo = sorted((i for i in members if i.state == "todo"), key=_item_key)
         picks, held = [], []
         for item in todo:
-            blockers = [b for b in item.blocked_by
-                        if b in by_id and by_id[b].state not in RESOLVED]
+            blockers = item.blocked_by
             if item.is_placeholder():
                 held.append({"id": item.id, "title": item.title, "reason": "placeholder"})
             elif item.id in claimed:

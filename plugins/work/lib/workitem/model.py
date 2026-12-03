@@ -13,6 +13,9 @@ PROJECT_STATES = ("later", "next", "now", "done", "dropped")
 
 # An item in one of these no longer blocks anything.
 RESOLVED = ("done", "canceled")
+OPEN = tuple(s for s in ITEM_STATES if s not in RESOLVED)
+# Queued or worked: an item in one of these belongs to a project.
+NEEDS_PROJECT = ("todo", "in_progress", "in_review")
 # Claimed: being worked or awaiting the user's review.
 IN_FLIGHT = ("in_progress", "in_review")
 # A project that is still a bet rather than a closed one.
@@ -27,6 +30,8 @@ class Item:
     title: str
     state: str
     project: Optional[str] = None
+    # The item's unresolved blockers only: a blocker done or canceled, or gone
+    # from a source that removes resolved items, is left out.
     blocked_by: List[str] = field(default_factory=list)
     created: Optional[str] = None
     assignee: Optional[str] = None

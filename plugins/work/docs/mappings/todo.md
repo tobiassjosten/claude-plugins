@@ -27,14 +27,14 @@ T-9 Look into the slow search page
 T-10 Not ready — placeholder: waiting on the copy for the empty state
 ```
 
-A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-item create`. A content line without one is listed as `untagged:<n>` and cannot be addressed until it is given one by hand (the next free number).
+A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-item create`, which first clears that id from any `[blocked-by: …]` tag a removed task left behind. A content line without one is listed as `untagged:<n>` and cannot be addressed until it is given one by hand (the next free number).
 
 ## The fixed questions
 
 1. **What is a project?** A `## Now|Next|Later: <name>` section. Its id is the name's slug (`billing-export`).
 2. **Now, next and later?** The word before the colon in the heading. `work-item project move` rewrites it.
 3. **The done-when?** The section's `> Done when:` line. The other `>` lines before its first task are the project's description; `> Start:` and `> Target:` its dates.
-4. **Order and blockers?** Project priority is the order of the sections with the same status, top first — there is no priority field, so `--priority` is unsupported and sections are reordered by hand. Within a project, a task's `[blocked-by: T-2, T-4]` tag; among unblocked tasks, file order is age.
+4. **Order and blockers?** Project priority is the order of the sections with the same status, top first — there is no priority field, so `--priority` is unsupported and sections are reordered by hand. Within a project, a task's `[blocked-by: T-2, T-4]` tag, of which the CLI lists only the tasks still in the file; among unblocked tasks, file order is age.
 5. **Ticking a box?** The `- [ ]` lines under a task are its description; `work-item tick` rewrites the line.
 6. **Claiming?** TODO.md has no claim state and no users. The tree's task marker **is** the whole claim: `work-item claim` exits 3 with that `instead`, and the skill binds the marker.
 

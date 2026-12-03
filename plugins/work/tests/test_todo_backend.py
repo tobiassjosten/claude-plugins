@@ -130,6 +130,19 @@ class TodoTest(unittest.TestCase):
         self.assertIn("> Shared context line.\n\nT-2 Add the CSV endpoint", self.todo())
         _, q = cli(self.tree, "queue")
         self.assertEqual([r["item"]["id"] for r in q["ready"]], ["T-2"])
+        self.assertNotIn("[blocked-by: T-1]", self.todo(), "a removed task's id leaves every tag")
+        self.assertNotIn("blocked_by", cli(self.tree, "get", "T-2")[1])
+
+    def test_a_reused_id_inherits_no_blocker(self):
+        cli(self.tree, "link", "T-3", "--blocked-by", "T-4")
+        # Removed by hand, as /next and older tooling do: its tag stays behind.
+        todo = self.todo()
+        self.repo.write(self.tree, "TODO.md", todo.replace("T-4 Look into flaky test\n", ""))
+        self.assertIn("[blocked-by: T-4]", self.todo())
+        _, new = cli(self.tree, "create", "--title", "Unrelated")
+        self.assertEqual(new["id"], "T-4", "the highest id is handed out again")
+        self.assertNotIn("blocked_by", cli(self.tree, "get", "T-3")[1])
+        self.assertNotIn("[blocked-by: T-4]", self.todo())
 
     def test_tick(self):
         code, body = cli(self.tree, "tick", "T-2", "handler")
@@ -162,6 +175,12 @@ class TodoTest(unittest.TestCase):
     def test_queue(self):
         _, q = cli(self.tree, "queue")
         self.assertEqual([r["item"]["id"] for r in q["ready"]], ["T-1"])
+
+    def test_queue_project_is_resolved(self):
+        for ref in ("Billing export", "billing-export"):
+            _, q = cli(self.tree, "queue", "--project", ref)
+            self.assertEqual([r["item"]["id"] for r in q["ready"]], ["T-1"], ref)
+        self.assertEqual(cli(self.tree, "queue", "--project", "nope")[0], errors.NOT_FOUND)
 
     def test_queue_skips_a_claimed_task(self):
         self.repo.mark(self.tree, "T-1")

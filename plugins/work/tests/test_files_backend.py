@@ -87,10 +87,42 @@ class FilesTest(unittest.TestCase):
         _, q = cli(self.tree, "queue")
         self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-3", "W-1"])
         cli(self.tree, "move", "W-1", "done")
-        _, q = cli(self.tree, "queue", "--project", "billing-export")
+        self.assertNotIn("blocked_by", cli(self.tree, "get", "W-2")[1], "a done blocker is not listed")
+        self.assertIn("W-1", self.repo.read(self.tree, "work/W-2-endpoint.md"), "but stays in the file")
+        _, q = cli(self.tree, "queue", "--project", "Billing Export")
         self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-2"])
-        _, item = cli(self.tree, "link", "W-2", "--blocked-by", "W-1", "--remove")
-        self.assertNotIn("blocked_by", item)
+        self.assertEqual(cli(self.tree, "queue", "--project", "nope")[0], errors.NOT_FOUND)
+        self.assertEqual(cli(self.tree, "link", "W-2", "--blocked-by", "W-1", "--remove")[0], 0)
+        self.assertNotIn("W-1", self.repo.read(self.tree, "work/W-2-endpoint.md"))
+
+    def test_a_canceled_or_differently_cased_blocker_is_resolved(self):
+        self.create("Blocker", "--project", "billing-export", "--state", "todo")
+        self.create("Other blocker", "--project", "billing-export", "--state", "todo")
+        self.create("Endpoint", "--project", "billing-export", "--state", "todo")
+        self.repo.write(self.tree, "work/W-3-endpoint.md", self.repo.read(self.tree, "work/W-3-endpoint.md")
+                        .replace("state: todo", 'state: todo\nblocked_by: ["w-1", "W-2"]'))
+        cli(self.tree, "move", "W-1", "done")
+        cli(self.tree, "move", "W-2", "canceled")
+        self.assertNotIn("blocked_by", cli(self.tree, "get", "W-3")[1])
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-3"])
+
+    def test_a_blocker_that_names_no_item_still_blocks(self):
+        self.create("Endpoint", "--project", "billing-export", "--state", "todo")
+        self.repo.write(self.tree, "work/W-1-endpoint.md",
+                        self.repo.read(self.tree, "work/W-1-endpoint.md").replace("state: todo", 'state: todo\nblocked_by: ["W-99"]'))
+        self.assertEqual(cli(self.tree, "get", "W-1")[1]["blocked_by"], ["W-99"])
+        _, q = cli(self.tree, "queue")
+        self.assertEqual(q["ready"], [])
+        self.assertEqual(cli(self.tree, "link", "W-1", "--blocked-by", "W-98", "--remove")[0], errors.NOT_FOUND)
+        self.assertEqual(cli(self.tree, "link", "W-1", "--blocked-by", "w-99", "--remove")[0], 0)
+        self.assertNotIn("W-99", self.repo.read(self.tree, "work/W-1-endpoint.md"))
+
+    def test_a_now_project_with_every_item_done_reads_empty(self):
+        self.create("Schema", "--project", "billing-export", "--state", "todo")
+        cli(self.tree, "move", "W-1", "done")
+        _, q = cli(self.tree, "queue", "--project", "billing-export")
+        self.assertTrue(q["waiting"][0]["empty"])
 
     def test_queue_honours_markers_from_every_tree(self):
         self.create("Schema", "--project", "billing-export", "--state", "todo")

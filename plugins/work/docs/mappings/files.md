@@ -48,7 +48,7 @@ Item files are named `<id>-<slug>.md`; the id is `<prefix>-<n>` (`files.prefix`,
 1. **What is a project?** A file in the projects directory; its id is the file name without `.md`.
 2. **Now, next and later?** The project's `status` field: `now`, `next`, `later`, `done` or `dropped`.
 3. **The done-when?** The project's `done_when` field; its body is the shared context.
-4. **Order and blockers?** The project's `priority` (1 first; unprioritised last). An item's `blocked_by` list. Age is `created`.
+4. **Order and blockers?** The project's `priority` (1 first; unprioritised last). An item's `blocked_by` list; the CLI lists only the blockers not done or canceled. Age is `created`.
 5. **Ticking a box?** The `- [ ]` lines in the item's body; `work-item tick` rewrites the file.
 6. **Claiming?** `work-item claim` sets `state: in_progress` and `assignee` (git `user.name`), then the skill binds the task marker.
 

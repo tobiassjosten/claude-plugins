@@ -305,13 +305,19 @@ class TodoBackend(Backend):
             return "todo"
         return "backlog"
 
-    def _item(self, section, task, order):
+    @staticmethod
+    def _live(doc):
+        """The ids of the tasks still in the file: a done or canceled task is
+        removed."""
+        return {t.id.lower() for s in doc.all_sections() for t in s.tasks() if t.id}
+
+    def _item(self, section, task, order, live):
         return Item(
             id=task.id or f"untagged:{order}",
             title=task.title,
             state=self._state(section, task),
             project=slug(section.name) if section.is_project else None,
-            blocked_by=list(task.blocked_by),
+            blocked_by=[b for b in task.blocked_by if b.lower() in live],
             description="\n".join(task.body).strip("\n"),
             path=self.relpath,
             order=order,
@@ -341,11 +347,11 @@ class TodoBackend(Backend):
         doc = self._load()
         if project:
             doc.find_project(project)  # NotFound for an unknown project
-        out, order = [], 0
+        out, order, live = [], 0, self._live(doc)
         for section in doc.all_sections():
             for task in section.tasks():
                 order += 1
-                item = self._item(section, task, order)
+                item = self._item(section, task, order, live)
                 if states and item.state not in states:
                     continue
                 if project and item.project != slug(doc.find_project(project).name):
@@ -365,7 +371,7 @@ class TodoBackend(Backend):
             for t in s.tasks():
                 order += 1
                 if t is task:
-                    return self._item(section, task, order)
+                    return self._item(section, task, order, self._live(doc))
         raise NotFound(item_id)  # unreachable
 
     def _place(self, doc, task, state, project, clear_project=False):
@@ -390,6 +396,11 @@ class TodoBackend(Backend):
             raise Usage("the title could not be tagged")
         for blocker in blocked_by:
             doc.find_task(blocker)
+        # The id may have been a task's that was removed by hand, leaving its
+        # tags behind: none of them may now point at this one.
+        for section in doc.all_sections():
+            for other in section.tasks():
+                other.blocked_by = [b for b in other.blocked_by if b.lower() != task.id.lower()]
         task.blocked_by = list(blocked_by)
         task.body = description.strip("\n").split("\n") if description.strip() else []
         if state is None:
@@ -424,6 +435,11 @@ class TodoBackend(Backend):
         if state in ("in_progress", "in_review"):
             raise Unsupported(f"TODO.md cannot hold {state}", instead=NO_CLAIM)
         if state in ("done", "canceled"):
+            # Its id may be handed out again, by create or by hand: no tag may
+            # keep pointing at it.
+            for other_section in doc.all_sections():
+                for other in other_section.tasks():
+                    other.blocked_by = [b for b in other.blocked_by if b.lower() != task.id.lower()]
             index = section.nodes.index(task)
             del section.nodes[index]
             # Drop the blank line that separated it, so none pile up.

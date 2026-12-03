@@ -16,7 +16,7 @@ import re
 
 from .. import frontmatter, gitutil
 from ..errors import NotFound, Usage
-from ..model import ITEM_STATES, PROJECT_STATES, Comment, Item, Project
+from ..model import ITEM_STATES, NEEDS_PROJECT, PROJECT_STATES, RESOLVED, Comment, Item, Project
 from .base import Backend
 
 LOG = "## Log"
@@ -121,15 +121,22 @@ class FilesBackend(Backend):
                 return path, fields, body
         raise NotFound(f"no item {item_id} in {self._rel(self.dir)}/")
 
-    def _item(self, path, fields, body, order):
+    @staticmethod
+    def _resolved_ids(files):
+        """The ids of the done or canceled items, lower-cased. A blocker naming
+        no item stays listed: files keeps resolved items, so it is no proof."""
+        return {str(f["id"]).lower() for _, f, _ in files if f.get("state") in RESOLVED}
+
+    def _item(self, path, fields, body, order, resolved):
         description, _ = split_log(body)
         blocked = fields.get("blocked_by") or []
+        blocked = [str(b) for b in blocked] if isinstance(blocked, list) else [str(blocked)]
         return Item(
             id=str(fields["id"]),
             title=str(fields.get("title") or ""),
             state=fields.get("state") if fields.get("state") in ITEM_STATES else "backlog",
             project=fields.get("project") or None,
-            blocked_by=[str(b) for b in blocked] if isinstance(blocked, list) else [str(blocked)],
+            blocked_by=[b for b in blocked if b.lower() not in resolved],
             created=str(fields["created"]) if fields.get("created") else None,
             assignee=fields.get("assignee") or None,
             description=description,
@@ -188,8 +195,10 @@ class FilesBackend(Backend):
         wanted_project = self._project_id(project) if project else None
         me = self.whoami()["name"] if mine else None
         out = []
-        for order, (path, fields, body) in enumerate(self._item_files(), 1):
-            item = self._item(path, fields, body, order)
+        files = self._item_files()
+        resolved = self._resolved_ids(files)
+        for order, (path, fields, body) in enumerate(files, 1):
+            item = self._item(path, fields, body, order, resolved)
             if states and item.state not in states:
                 continue
             if wanted_project and item.project != wanted_project:
@@ -207,7 +216,7 @@ class FilesBackend(Backend):
         files = self._item_files()
         for order, (path, fields, body) in enumerate(files, 1):
             if str(fields["id"]).lower() == item_id.lower():
-                return self._item(path, fields, body, order)
+                return self._item(path, fields, body, order, self._resolved_ids(files))
         raise NotFound(f"no item {item_id} in {self._rel(self.dir)}/")
 
     def comments(self, item_id):
@@ -229,7 +238,7 @@ class FilesBackend(Backend):
         if state not in ITEM_STATES:
             raise Usage(f"{state!r} is not a state")
         project_id = self._project_id(project) if project else None
-        if state in ("todo", "in_progress", "in_review") and not project_id:
+        if state in NEEDS_PROJECT and not project_id:
             raise Usage("a queued or worked item belongs to a project; pass --project, or file it as backlog")
         for blocker in blocked_by:
             self._find(blocker)
@@ -254,7 +263,7 @@ class FilesBackend(Backend):
                 raise Usage("a title is one non-empty line")
             fields["title"] = title.strip()
         if clear_project:
-            if fields.get("state") in ("todo", "in_progress", "in_review"):
+            if fields.get("state") in NEEDS_PROJECT:
                 raise Usage("a queued or worked item belongs to a project; move it to backlog first")
             fields["project"] = None
         elif project is not None:
@@ -264,7 +273,7 @@ class FilesBackend(Backend):
 
     def set_state(self, item_id, state):
         path, fields, body = self._find(item_id)
-        if state in ("todo", "in_progress", "in_review") and not fields.get("project"):
+        if state in NEEDS_PROJECT and not fields.get("project"):
             raise Usage("a queued or worked item belongs to a project; set its project first")
         fields["state"] = state
         self._write(path, fields, body)
@@ -297,15 +306,21 @@ class FilesBackend(Backend):
 
     def set_blocker(self, item_id, blocker_id, remove=False):
         path, fields, body = self._find(item_id)
-        _, blocker, _ = self._find(blocker_id)
-        if str(blocker["id"]).lower() == item_id.lower():
-            raise Usage("an item cannot block itself")
         blocked = [str(b) for b in (fields.get("blocked_by") or [])]
-        bid = str(blocker["id"])
         if remove:
-            blocked = [b for b in blocked if b.lower() != bid.lower()]
-        elif bid not in blocked:
-            blocked.append(bid)
+            # A listed blocker need not exist: one naming no item still blocks,
+            # and this is how it is cleared. An id that is neither listed nor
+            # an item is a typo, refused like on every other backend.
+            kept = [b for b in blocked if b.lower() != blocker_id.lower()]
+            if len(kept) == len(blocked):
+                self._find(blocker_id)
+            blocked = kept
+        else:
+            _, blocker, _ = self._find(blocker_id)
+            if str(blocker["id"]).lower() == item_id.lower():
+                raise Usage("an item cannot block itself")
+            if str(blocker["id"]) not in blocked:
+                blocked.append(str(blocker["id"]))
         fields["blocked_by"] = blocked
         self._write(path, fields, body)
         return self.get_item(item_id)
