@@ -30,7 +30,7 @@ import subprocess
 
 from . import config as configmod
 from . import gitutil, marker
-from .backends import for_config, planned_shape
+from .backends import for_config, narrowed, planned_shape
 from .errors import WorkItemError
 from .hookctx import session_tree
 
@@ -222,12 +222,14 @@ def _missing_steps(text, needs_claim, backend):
 
 def _backend_shape(cfg, bound=""):
     """(needs_claim, id_pattern) for the configured backend, or, for one not
-    implemented yet, the shape the backends package expects of it."""
+    implemented yet, the shape the backends package expects of it. A bare
+    ABC-123 shape is narrowed to the key of `bound`, this tree's item."""
     try:
         backend = for_config(cfg)
     except WorkItemError:
         return planned_shape(cfg, bound)
-    return "claim" in backend.capabilities()["supported"], backend.id_pattern()
+    return ("claim" in backend.capabilities()["supported"],
+            narrowed(backend.id_pattern(), bound))
 
 
 def plan_decision(payload):

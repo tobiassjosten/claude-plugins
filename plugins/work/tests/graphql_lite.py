@@ -1,0 +1,307 @@
+"""Just enough GraphQL to keep the linear backend honest without Linear.
+
+Parses the subset of the query language the backend writes — named operations,
+variables, nested fields with arguments, no aliases, fragments or directives —
+checks an operation and its variables against the schema subset in
+fixtures/linear-schema.graphql, and projects a fake's answer onto exactly the
+fields the operation selected, so a backend reading a field it never asked for
+fails here as it would against Linear. Imported, never collected.
+"""
+
+import os
+import re
+
+SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "linear-schema.graphql")
+
+TOKEN = re.compile(r'\s+|,|#[^\n]*|(?P<str>"(?:[^"\\]|\\.)*")|(?P<num>-?\d+(?:\.\d+)?)'
+                   r'|(?P<name>[_A-Za-z]\w*)|(?P<punct>[{}()\[\]:!$=])')
+
+SCALARS = {"String": str, "ID": str, "Int": int, "Float": (int, float), "Boolean": bool,
+           "DateTime": str, "TimelessDate": str, "UUID": str}
+
+
+class Var:
+    def __init__(self, name):
+        self.name = name
+
+
+class Enum:
+    def __init__(self, name):
+        self.name = name
+
+
+class Field:
+    def __init__(self, name, args, selections):
+        self.name, self.args, self.selections = name, args, selections
+
+
+class Operation:
+    def __init__(self, kind, name, variables, selections):
+        self.kind, self.name, self.variables, self.selections = kind, name, variables, selections
+
+
+# -- the query language ---------------------------------------------------------
+
+def tokens(text):
+    out, pos = [], 0
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m:
+            raise SyntaxError(f"unexpected {text[pos:pos + 20]!r}")
+        pos = m.end()
+        for kind in ("str", "num", "name", "punct"):
+            if m.group(kind) is not None:
+                out.append((kind, m.group(kind)))
+    return out
+
+
+class Parser:
+    def __init__(self, text):
+        self.toks, self.i = tokens(text), 0
+
+    def peek(self):
+        return self.toks[self.i][1] if self.i < len(self.toks) else None
+
+    def take(self, expected=None):
+        kind, value = self.toks[self.i]
+        if expected is not None and value != expected:
+            raise SyntaxError(f"expected {expected!r}, found {value!r}")
+        self.i += 1
+        return value
+
+    def operation(self):
+        kind = self.take()
+        if kind not in ("query", "mutation"):
+            raise SyntaxError(f"not an operation: {kind}")
+        name = self.take()
+        variables = {}
+        if self.peek() == "(":
+            self.take("(")
+            while self.peek() != ")":
+                self.take("$")
+                var = self.take()
+                self.take(":")
+                variables[var] = self.type_ref()
+            self.take(")")
+        selections = self.selections()
+        if self.i != len(self.toks):
+            raise SyntaxError("text after the operation")
+        return Operation(kind, name, variables, selections)
+
+    def type_ref(self):
+        if self.peek() == "[":
+            self.take("[")
+            inner = self.type_ref()
+            self.take("]")
+            out = f"[{inner}]"
+        else:
+            out = self.take()
+        if self.peek() == "!":
+            self.take("!")
+            out += "!"
+        return out
+
+    def selections(self):
+        self.take("{")
+        out = []
+        while self.peek() != "}":
+            name = self.take()
+            args = {}
+            if self.peek() == "(":
+                self.take("(")
+                while self.peek() != ")":
+                    arg = self.take()
+                    self.take(":")
+                    args[arg] = self.value()
+                self.take(")")
+            nested = self.selections() if self.peek() == "{" else []
+            out.append(Field(name, args, nested))
+        self.take("}")
+        return out
+
+    def value(self):
+        kind, value = self.toks[self.i]
+        if value == "$":
+            self.take()
+            return Var(self.take())
+        if value == "{":
+            self.take()
+            out = {}
+            while self.peek() != "}":
+                key = self.take()
+                self.take(":")
+                out[key] = self.value()
+            self.take("}")
+            return out
+        if value == "[":
+            self.take()
+            out = []
+            while self.peek() != "]":
+                out.append(self.value())
+            self.take("]")
+            return out
+        self.take()
+        if kind == "str":
+            return value[1:-1]
+        if kind == "num":
+            return float(value) if "." in value else int(value)
+        return {"true": True, "false": False, "null": None}.get(value, Enum(value))
+
+
+def parse(text):
+    return Parser(text).operation()
+
+
+# -- the schema -----------------------------------------------------------------
+
+class Schema:
+    """{type name: (kind, {member: (type, {arg: type})})} from the subset."""
+
+    def __init__(self, path=SCHEMA):
+        self.types, self.scalars = {}, set(SCALARS)
+        current = None
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.rstrip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("scalar "):
+                    self.scalars.add(line.split()[1])
+                elif line.endswith("{"):
+                    kind, name = line.split()[:2]
+                    current = (kind, {})
+                    self.types[name] = current
+                elif line == "}":
+                    current = None
+                elif current[0] == "enum":
+                    current[1][line.strip()] = (None, {})
+                else:
+                    m = re.match(r"\s*(\w+)(?:\((.*)\))?: (\S+)", line)
+                    args = dict(re.findall(r"(\w+): (\S+?)(?=\s|$)", m.group(2) or ""))
+                    current[1][m.group(1)] = (m.group(3), args)
+
+
+def named(type_ref):
+    return type_ref.strip("[]!")
+
+
+def _check_value(schema, value, type_ref, path, errors):
+    if value is None:
+        if type_ref.endswith("!"):
+            errors.append(f"{path}: null for {type_ref}")
+        return
+    inner = type_ref[:-1] if type_ref.endswith("!") else type_ref
+    if inner.startswith("["):
+        if not isinstance(value, list):
+            errors.append(f"{path}: not a list for {type_ref}")
+            return
+        for i, entry in enumerate(value):
+            _check_value(schema, entry, inner[1:-1], f"{path}[{i}]", errors)
+        return
+    if inner in schema.scalars:
+        expected = SCALARS.get(inner)
+        if expected and (not isinstance(value, expected) or
+                         (expected is int and isinstance(value, bool))):
+            errors.append(f"{path}: {value!r} is not a {inner}")
+        return
+    if inner not in schema.types:
+        errors.append(f"{path}: type {inner} is not in the schema subset")
+        return
+    kind, members = schema.types[inner]
+    if kind == "enum":
+        name = value.name if isinstance(value, Enum) else value
+        if name not in members:
+            errors.append(f"{path}: {name!r} is not a {inner}")
+        return
+    if not isinstance(value, dict):
+        errors.append(f"{path}: not an object for {inner}")
+        return
+    for key, entry in value.items():
+        if key not in members:
+            errors.append(f"{path}.{key}: {inner} has no field {key}")
+        else:
+            _check_value(schema, entry, members[key][0], f"{path}.{key}", errors)
+
+
+def validate(schema, op, variables):
+    """Every way `op` and `variables` disagree with the schema; [] if none."""
+    errors, used = [], set()
+
+    def walk(selections, type_name, path):
+        if type_name not in schema.types:
+            errors.append(f"{path}: type {type_name} is not in the schema subset")
+            return
+        members = schema.types[type_name][1]
+        for field in selections:
+            here = f"{path}.{field.name}"
+            if field.name not in members:
+                errors.append(f"{here}: {type_name} has no field {field.name}")
+                continue
+            type_ref, params = members[field.name]
+            for arg, value in field.args.items():
+                if arg not in params:
+                    errors.append(f"{here}({arg}): no such argument")
+                elif isinstance(value, Var):
+                    used.add(value.name)
+                    declared = op.variables.get(value.name)
+                    if declared is None:
+                        errors.append(f"{here}({arg}): ${value.name} is not declared")
+                    elif named(declared) != named(params[arg]):
+                        errors.append(f"{here}({arg}): ${value.name} is {declared}, wants {params[arg]}")
+                else:
+                    _check_value(schema, value, params[arg], f"{here}({arg})", errors)
+            for arg, type_ref_arg in params.items():
+                if type_ref_arg.endswith("!") and arg not in field.args:
+                    errors.append(f"{here}: required argument {arg} missing")
+            target = named(type_ref)
+            leaf = target in schema.scalars or schema.types.get(target, ("",))[0] == "enum"
+            if leaf and field.selections:
+                errors.append(f"{here}: {target} has no fields to select")
+            elif not leaf and not field.selections:
+                errors.append(f"{here}: {target} needs a selection")
+            elif not leaf:
+                walk(field.selections, target, here)
+
+    walk(op.selections, "Query" if op.kind == "query" else "Mutation", op.name)
+    for name, type_ref in op.variables.items():
+        if name not in used:
+            errors.append(f"${name} is declared but unused")
+        _check_value(schema, variables.get(name), type_ref, f"${name}", errors)
+    for name in variables:
+        if name not in op.variables:
+            errors.append(f"${name} is passed but not declared")
+    return errors
+
+
+# -- answering ------------------------------------------------------------------
+
+def _arg(value, variables):
+    if isinstance(value, Var):
+        return variables.get(value.name)
+    if isinstance(value, Enum):
+        return value.name
+    if isinstance(value, dict):
+        return {k: _arg(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_arg(v, variables) for v in value]
+    return value
+
+
+def execute(op, root, variables):
+    """The `data` of the answer: each selected field read from `root`, a dict
+    whose values may be callables taking the field's arguments."""
+
+    def project(value, selections):
+        if not selections or value is None:
+            return value
+        if isinstance(value, list):
+            return [project(v, selections) for v in value]
+        out = {}
+        for field in selections:
+            entry = value[field.name]
+            if callable(entry):
+                entry = entry({k: _arg(v, variables) for k, v in field.args.items()})
+            out[field.name] = project(entry, field.selections)
+        return out
+
+    return project(root, op.selections)

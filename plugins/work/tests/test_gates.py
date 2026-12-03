@@ -368,7 +368,7 @@ class PlanGateTest(unittest.TestCase):
         self.assertIsNone(self.plan("# Re-plan ENG-5\n\n" + headings))
 
     def test_a_planned_tracker_claims_and_uses_tracker_keys(self):
-        self.linear("Engineering")
+        self.tracker("backlog", {})
         from workitem import config
         self.assertEqual(gates._backend_shape(config.load(self.repo.main)), (True, DEFAULT_ID_PATTERN))
         reason = self.plan("## ABC-12 Thing\n\n" + BIND.format(id="ABC-12") +

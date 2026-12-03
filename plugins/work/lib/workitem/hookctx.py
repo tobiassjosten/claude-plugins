@@ -118,6 +118,9 @@ def rules(cfg):
 
 UNKNOWN = "Treat the board as unknown, not as empty."
 
+# Seconds per tracker request at session start, for backends that make them.
+REQUEST_TIMEOUT = 5
+
 
 def board_notice(error, cfg):
     if isinstance(error, CredentialMissing):
@@ -166,6 +169,8 @@ def status(cfg, tree):
     except WorkItemError as e:
         out.append(board_notice(e, cfg) + (f"\nThis tree is bound to {claimed}." if claimed else ""))
         return "\n\n".join(out)
+    # At most two requests follow; bound each so both fit the hook's 15 s.
+    backend.timeout = REQUEST_TIMEOUT
 
     inflight, inflight_known = [], True
     try:
