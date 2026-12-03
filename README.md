@@ -4,7 +4,7 @@ A Claude Code plugin marketplace for planning and delivering work by one method,
 
 | Plugin | What it carries | Enable | Status |
 |---|---|---|---|
-| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; later the planning and work skills (`/work:next`, `/work:forge`, `/work:groom`, …) | per project | foundation and gates |
+| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; later the planning and work skills (`/work:next`, `/work:forge`, `/work:groom`, …) | per project | foundation, gates and the Linear backend |
 | `delivery` | `/commit`, `/ship`, `/abandon`, the worktree procedure, the task marker | user-wide | planned |
 | `review` | `/review`, `/polish`, `/focused-review`, `/review-pr`, the lenses | user-wide | planned |
 

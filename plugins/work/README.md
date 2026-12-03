@@ -29,7 +29,7 @@ Committed, so every worktree shares it. Credentials never go in it.
 
 | Key | Meaning |
 |---|---|
-| `backend` | `todo` and `files` are implemented; `linear`, `backlog` and `jira` are planned. |
+| `backend` | `todo`, `files` and `linear` are implemented; `backlog` and `jira` are planned. |
 | `<backend>` | The tracker's coordinates: `todo.path`/`prefix`; `files.dir`/`projects_dir`/`prefix`; `linear.team`/`workspace`/`auth_env`; `jira.site`/`project_key`/`epic_type`/`auth_env`/`email_env`. |
 | `states`, `project_states` | The tracker's names for the method's states (items: `backlog`, `todo`, `in_progress`, `in_review`, `done`, `canceled`; projects: `later`, `next`, `now`, `done`, `dropped`). Required for `linear` and `jira`; the file backends have fixed names. |
 | `method` | Tunables: `timebox_days` (default 7), `labels` (default false), `report` (default false). |
@@ -37,7 +37,7 @@ Committed, so every worktree shares it. Credentials never go in it.
 
 The full rules are in [`schema/work-item-source.schema.json`](schema/work-item-source.schema.json); `work-item config validate` checks them.
 
-**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`.
+**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key; see [the Linear mapping](docs/mappings/linear.md).
 
 ## The `work-item` CLI
 
@@ -69,8 +69,8 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | 4 | credential missing |
 | 5 | credential rejected |
 | 6 | backend unreachable or erroring |
-| 8 | a tree's task marker is there but unreadable |
 | 7 | read-back mismatch: the change did not take |
+| 8 | a tree's task marker is there but unreadable |
 
 ## Hooks
 
