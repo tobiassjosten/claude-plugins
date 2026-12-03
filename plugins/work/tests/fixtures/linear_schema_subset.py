@@ -6,8 +6,9 @@ The full schema is Linear's own (github.com/linear/linear, MIT), at
 packages/sdk/src/schema.graphql; download it by hand — this script reads only
 the local file. It keeps the types the linear backend's operations touch, with
 descriptions dropped and every field on one line, which is all the test
-suite's GraphQL checker reads. When the backend selects a field of a type not
-kept here, the checker says so: add the type to TYPES and regenerate.
+suite's GraphQL checker reads. When the backend uses something not kept here,
+the checker says so: add a root query or mutation to ROOT_FIELDS, any other
+type to TYPES, and regenerate.
 """
 
 import os

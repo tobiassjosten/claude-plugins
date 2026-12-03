@@ -28,8 +28,8 @@ class Backend:
     name = "base"
     # verb -> what to do instead, for the verbs this backend does not support.
     INSTEAD = {}
-    # Seconds per request, for a backend that talks to a tracker over the
-    # network; the file backends ignore it.
+    # Seconds a blocking network operation may take, for a backend that talks
+    # to a tracker; the file backends ignore it.
     timeout = None
 
     def __init__(self, config):

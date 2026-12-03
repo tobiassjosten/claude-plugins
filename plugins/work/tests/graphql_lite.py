@@ -11,7 +11,7 @@ fails here as it would against Linear. Imported, never collected.
 import os
 import re
 
-SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "linear-schema.graphql")
+SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "linear-schema.graphql")
 
 TOKEN = re.compile(r'\s+|,|#[^\n]*|(?P<str>"(?:[^"\\]|\\.)*")|(?P<num>-?\d+(?:\.\d+)?)'
                    r'|(?P<name>[_A-Za-z]\w*)|(?P<punct>[{}()\[\]:!$=])')
@@ -30,6 +30,11 @@ class Enum:
         self.name = name
 
 
+class Str(str):
+    """A string literal written in the query, which GraphQL never reads as an
+    enum value, unlike a string passed in a variable."""
+
+
 class Field:
     def __init__(self, name, args, selections):
         self.name, self.args, self.selections = name, args, selections
@@ -40,7 +45,7 @@ class Operation:
         self.kind, self.name, self.variables, self.selections = kind, name, variables, selections
 
 
-# -- the query language ---------------------------------------------------------
+# -- the query language --------------------------------------------------------
 
 def tokens(text):
     out, pos = [], 0
@@ -62,8 +67,13 @@ class Parser:
     def peek(self):
         return self.toks[self.i][1] if self.i < len(self.toks) else None
 
+    def token(self):
+        if self.i >= len(self.toks):
+            raise SyntaxError("unexpected end of the operation")
+        return self.toks[self.i]
+
     def take(self, expected=None):
-        kind, value = self.toks[self.i]
+        kind, value = self.token()
         if expected is not None and value != expected:
             raise SyntaxError(f"expected {expected!r}, found {value!r}")
         self.i += 1
@@ -120,7 +130,7 @@ class Parser:
         return out
 
     def value(self):
-        kind, value = self.toks[self.i]
+        kind, value = self.token()
         if value == "$":
             self.take()
             return Var(self.take())
@@ -142,7 +152,7 @@ class Parser:
             return out
         self.take()
         if kind == "str":
-            return value[1:-1]
+            return Str(value[1:-1])
         if kind == "num":
             return float(value) if "." in value else int(value)
         return {"true": True, "false": False, "null": None}.get(value, Enum(value))
@@ -152,12 +162,12 @@ def parse(text):
     return Parser(text).operation()
 
 
-# -- the schema -----------------------------------------------------------------
+# -- the schema ----------------------------------------------------------------
 
 class Schema:
     """{type name: (kind, {member: (type, {arg: type})})} from the subset."""
 
-    def __init__(self, path=SCHEMA):
+    def __init__(self, path=SCHEMA_PATH):
         self.types, self.scalars = {}, set(SCALARS)
         current = None
         with open(path, encoding="utf-8") as f:
@@ -176,16 +186,45 @@ class Schema:
                 elif current[0] == "enum":
                     current[1][line.strip()] = (None, {})
                 else:
-                    m = re.match(r"\s*(\w+)(?:\((.*)\))?: (\S+)", line)
-                    args = dict(re.findall(r"(\w+): (\S+?)(?=\s|$)", m.group(2) or ""))
-                    current[1][m.group(1)] = (m.group(3), args)
+                    m = re.match(r"\s*(\w+)(?:\((.*)\))?: (\S+)( = \S+)?", line)
+                    args = {name: optional(type_ref, default) for name, type_ref, default
+                            in re.findall(r"(\w+): (\S+)( = \S+)?", m.group(2) or "")}
+                    current[1][m.group(1)] = (optional(m.group(3), m.group(4)), args)
+
+
+# Marks a type whose argument or input field has a default: it may be left out,
+# and a nullable variable may fill it, but a null value is still refused, as a
+# literal or through that variable.
+DEFAULTED = "="
+
+
+def optional(type_ref, default):
+    return type_ref + DEFAULTED if default else type_ref
 
 
 def named(type_ref):
-    return type_ref.strip("[]!")
+    return type_ref.strip("[]!" + DEFAULTED)
+
+
+def compatible(declared, wanted):
+    """Whether a variable of type `declared` may fill an argument of type
+    `wanted`: the same wrapping, and non-null wherever `wanted` is — except at
+    a top level with a default."""
+    if wanted.endswith(DEFAULTED):
+        wanted = wanted[:-1].rstrip("!")
+    if wanted.endswith("!"):
+        if not declared.endswith("!"):
+            return False
+        wanted = wanted[:-1]
+    if declared.endswith("!"):
+        declared = declared[:-1]
+    if wanted.startswith("["):
+        return declared.startswith("[") and compatible(declared[1:-1], wanted[1:-1])
+    return not declared.startswith("[") and declared == wanted
 
 
 def _check_value(schema, value, type_ref, path, errors):
+    type_ref = type_ref.rstrip(DEFAULTED)
     if value is None:
         if type_ref.endswith("!"):
             errors.append(f"{path}: null for {type_ref}")
@@ -201,7 +240,7 @@ def _check_value(schema, value, type_ref, path, errors):
     if inner in schema.scalars:
         expected = SCALARS.get(inner)
         if expected and (not isinstance(value, expected) or
-                         (expected is int and isinstance(value, bool))):
+                         (inner != "Boolean" and isinstance(value, bool))):
             errors.append(f"{path}: {value!r} is not a {inner}")
         return
     if inner not in schema.types:
@@ -209,6 +248,9 @@ def _check_value(schema, value, type_ref, path, errors):
         return
     kind, members = schema.types[inner]
     if kind == "enum":
+        if isinstance(value, Str):
+            errors.append(f"{path}: a quoted string for enum {inner}")
+            return
         name = value.name if isinstance(value, Enum) else value
         if name not in members:
             errors.append(f"{path}: {name!r} is not a {inner}")
@@ -221,6 +263,9 @@ def _check_value(schema, value, type_ref, path, errors):
             errors.append(f"{path}.{key}: {inner} has no field {key}")
         else:
             _check_value(schema, entry, members[key][0], f"{path}.{key}", errors)
+    for key, (type_ref_member, _) in members.items():
+        if type_ref_member.endswith("!") and key not in value:
+            errors.append(f"{path}.{key}: required by {inner}, missing")
 
 
 def validate(schema, op, variables):
@@ -246,8 +291,15 @@ def validate(schema, op, variables):
                     declared = op.variables.get(value.name)
                     if declared is None:
                         errors.append(f"{here}({arg}): ${value.name} is not declared")
-                    elif named(declared) != named(params[arg]):
-                        errors.append(f"{here}({arg}): ${value.name} is {declared}, wants {params[arg]}")
+                    elif not compatible(declared, params[arg]):
+                        errors.append(f"{here}({arg}): ${value.name} is {declared}, "
+                                      f"wants {params[arg].rstrip(DEFAULTED)}")
+                    elif (params[arg].endswith("!" + DEFAULTED) and not declared.endswith("!")
+                          and value.name in variables and variables[value.name] is None):
+                        # A non-null variable's null is reported with the
+                        # variables below; this is the case they cannot see.
+                        errors.append(f"{here}({arg}): ${value.name} is null for "
+                                      f"{params[arg].rstrip(DEFAULTED)}")
                 else:
                     _check_value(schema, value, params[arg], f"{here}({arg})", errors)
             for arg, type_ref_arg in params.items():
@@ -273,7 +325,7 @@ def validate(schema, op, variables):
     return errors
 
 
-# -- answering ------------------------------------------------------------------
+# -- answering -----------------------------------------------------------------
 
 def _arg(value, variables):
     if isinstance(value, Var):

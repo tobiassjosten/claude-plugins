@@ -13,7 +13,7 @@ import itertools
 
 import graphql_lite
 
-SCHEMA = graphql_lite.Schema()
+SCHEMA = graphql_lite.Schema()  # parsed once, for every fake
 
 ITEM_STATES = [("Triage", "triage"), ("Backlog", "backlog"), ("Todo", "unstarted"),
                ("In Progress", "started"), ("In Review", "started"), ("Done", "completed"),
@@ -37,6 +37,8 @@ class Failure(Exception):
 
 
 def connection(items, args):
+    unread = set(args) - {"first", "after", "filter"}
+    assert not unread, f"the fake does not model connection arguments {sorted(unread)}"
     first = args.get("first") or 50
     start = int(args.get("after") or 0)
     page = items[start:start + first]
@@ -61,6 +63,8 @@ class FakeLinear:
         # state changes Linear accepts but an automation reverts.
         self.answer = None
         self.ignore_state_changes = False
+        self.refuse = set()
+        self.refuse_blockers = set()
 
     # -- seeding ------------------------------------------------------------------
 
@@ -74,33 +78,38 @@ class FakeLinear:
         return next(s for s in self.statuses if s["name"] == name)
 
     def add_project(self, name, status="In Progress", priority=0, summary="", content="",
-                    sort_order=None):
+                    sort_order=None, team=None):
         uuid = self._uuid("project")
         self.projects[uuid] = {
             "id": uuid, "slugId": f"{len(self.projects) + 1:04x}abcd", "name": name,
             "description": summary, "content": content, "priority": priority,
             "sortOrder": float(len(self.projects) if sort_order is None else sort_order),
             "startDate": None, "targetDate": None, "statusId": self.status(status)["id"],
+            "teamId": team or self.team["id"],
         }
         return self.projects[uuid]
 
     def add_issue(self, title, state="Todo", project=None, description="", assignee=None,
-                  created=None):
+                  created=None, team=None):
         uuid = self._uuid("issue")
         number = len(self.issues) + 1
         self.issues[uuid] = {
             "id": uuid, "number": number, "title": title, "description": description,
             "stateId": self.state(state)["id"], "projectId": project["id"] if project else None,
             "assigneeId": assignee, "createdAt": created or f"2026-11-{number:02d}T09:00:00.000Z",
+            "teamId": team or self.team["id"],
         }
         return self.identifier(self.issues[uuid])
 
-    def identifier(self, issue):
-        return f"{self.team['key']}-{issue['number']}"
+    def _team_of(self, issue):
+        return next(t for t in [self.team, *self.extra_teams] if t["id"] == issue["teamId"])
 
-    def block(self, blocker, blocked):
+    def identifier(self, issue):
+        return f"{self._team_of(issue)['key']}-{issue['number']}"
+
+    def block(self, blocker, blocked, kind="blocks"):
         uuid = self._uuid("relation")
-        self.relations[uuid] = {"id": uuid, "type": "blocks", "issueId": self._find(blocker)["id"],
+        self.relations[uuid] = {"id": uuid, "type": kind, "issueId": self._find(blocker)["id"],
                                 "relatedIssueId": self._find(blocked)["id"]}
 
     def issue(self, identifier):
@@ -118,27 +127,30 @@ class FakeLinear:
         return dict(self.users[uuid]) if uuid else None
 
     def _state(self, uuid):
-        return next(dict(s, team=self._team()) for s in self.states if s["id"] == uuid)
+        return next(dict(s) for s in self.states if s["id"] == uuid)
 
     def _team(self, team=None):
         team = team or self.team
         out = dict(team)
         out["states"] = lambda args: connection([dict(s) for s in self.states], args)
+        # In insertion order, not Linear's manual order: the backend sorts.
         out["projects"] = lambda args: connection(
-            sorted((self._project(p) for p in self.projects.values()),
-                   key=lambda p: p["sortOrder"]) if team is self.team else [], args)
+            [self._project(p) for p in self.projects.values() if p["teamId"] == team["id"]], args)
         return out
 
     def _issue(self, issue):
-        out = {k: v for k, v in issue.items() if k not in ("stateId", "projectId", "assigneeId", "number")}
+        out = {k: v for k, v in issue.items()
+               if k not in ("stateId", "projectId", "assigneeId", "number", "teamId")}
         out["identifier"] = self.identifier(issue)
         out["url"] = f"https://linear.app/fake/issue/{out['identifier'].lower()}"
         out["state"] = self._state(issue["stateId"])
         out["project"] = self._project(self.projects[issue["projectId"]]) if issue["projectId"] else None
         out["assignee"] = self._user(issue["assigneeId"])
-        out["team"] = self._team()
+        out["team"] = self._team(self._team_of(issue))
+        # Newest first, so the backend's own ordering is what a test sees.
         out["comments"] = lambda args: connection(
-            [self._comment(c) for c in self.comments.values() if c.get("issueId") == issue["id"]], args)
+            [self._comment(c) for c in reversed(list(self.comments.values()))
+             if c.get("issueId") == issue["id"]], args)
         out["inverseRelations"] = lambda args: connection(
             [self._relation(r) for r in self.relations.values() if r["relatedIssueId"] == issue["id"]], args)
         return out
@@ -149,7 +161,7 @@ class FakeLinear:
                 "relatedIssue": self._issue(self.issues[relation["relatedIssueId"]])}
 
     def _project(self, project):
-        out = {k: v for k, v in project.items() if k != "statusId"}
+        out = {k: v for k, v in project.items() if k not in ("statusId", "teamId")}
         out["url"] = f"https://linear.app/fake/project/{project['slugId']}"
         out["status"] = next(dict(s) for s in self.statuses if s["id"] == project["statusId"])
         return out
@@ -161,7 +173,12 @@ class FakeLinear:
     # -- filters --------------------------------------------------------------------------
 
     def matches(self, view, condition):
+        self._check_modelled(condition)
         for key, value in condition.items():
+            # A filter on a field the views lack would read as null and match
+            # nothing, silently: fail instead.
+            assert key in ("and", "or") or not isinstance(view, dict) or key in view, \
+                f"the fake's views have no {key!r} to filter on"
             if key == "and":
                 if not all(self.matches(view, c) for c in value):
                     return False
@@ -172,8 +189,28 @@ class FakeLinear:
                 return False
         return True
 
+    # The comparators the fake evaluates. Any other key of a comparator input
+    # fails the test before anything is evaluated, whatever the data.
+    MODELLED = {"eq", "in", "eqIgnoreCase", "containsIgnoreCase", "null", "isMe"}
+    COMPARATORS = {name for t in ("StringComparator", "NullableStringComparator", "IDComparator",
+                                  "EntityIdentifierIDComparator", "BooleanComparator")
+                   for name in SCHEMA.types[t][1]} | {"isMe"}
+
+    def _check_modelled(self, condition):
+        """Fail on any unmodelled comparator anywhere in `condition`, before a
+        null field or a failed operator could cut the evaluation short."""
+        if isinstance(condition, list):
+            for entry in condition:
+                self._check_modelled(entry)
+        elif isinstance(condition, dict):
+            unmodelled = set(condition) & self.COMPARATORS - self.MODELLED
+            if unmodelled:
+                raise AssertionError(f"the fake does not model comparator {', '.join(sorted(unmodelled))}")
+            for entry in condition.values():
+                self._check_modelled(entry)
+
     def _compare(self, actual, key, value):
-        if isinstance(value, dict) and set(value) & {"eq", "in", "eqIgnoreCase", "containsIgnoreCase", "null", "isMe"}:
+        if isinstance(value, dict) and set(value) & self.MODELLED:
             for op, operand in value.items():
                 if op == "null":
                     ok = (actual is None) == operand
@@ -188,7 +225,7 @@ class FakeLinear:
                 elif op == "eqIgnoreCase":
                     ok = actual.lower() == operand.lower()
                 else:
-                    ok = operand.lower() in (actual or "").lower()
+                    ok = operand.lower() in actual.lower()
                 if not ok:
                     return False
             return True
@@ -228,7 +265,18 @@ class FakeLinear:
         }
 
     def _mutation(self):
-        return {name: (lambda handler: lambda args: dict(handler(args), success=True))(handler)
+        def answer(name, handler):
+            # A mutation named in `refuse`, or a relation from a blocker named
+            # in `refuse_blockers`, is answered as Linear answers one it did not
+            # apply: success false, no entity, nothing changed.
+            def run(args):
+                blocker = ((args.get("input") or {}).get("issueId") if name == "issueRelationCreate" else None)
+                if name in self.refuse or (blocker and self.identifier(self._find(blocker)) in self.refuse_blockers):
+                    return {"success": False, "issue": None, "comment": None, "project": None,
+                            "issueRelation": None}
+                return dict(handler(args), success=True)
+            return run
+        return {name: answer(name, handler)
                 for name, handler in {
                     "issueCreate": self._issue_create, "issueUpdate": self._issue_update,
                     "issueRelationCreate": self._relation_create,
@@ -312,6 +360,8 @@ class FakeLinear:
                 project["statusId"] = value
             elif key == "description" and value and len(value) > 255:
                 raise Failure("description must be shorter than or equal to 255 characters")
+            elif key in ("startDate", "targetDate") and value == "":
+                raise Failure(f"{key} must be a date")
             elif key in ("name", "description", "content", "priority", "startDate", "targetDate"):
                 project[key] = value
 

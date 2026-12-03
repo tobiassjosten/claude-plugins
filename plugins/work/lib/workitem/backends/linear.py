@@ -17,6 +17,7 @@ it from a fake (tests/linear_fake.py). Never test against a live workspace
 without asking first.
 """
 
+import http.client
 import json
 import re
 import urllib.error
@@ -24,8 +25,8 @@ import urllib.request
 
 from .. import auth
 from ..errors import (BackendError, CredentialMissing, CredentialRejected, NotFound,
-                      Usage)
-from ..model import ITEM_STATES, PROJECT_STATES, Comment, Item, Project
+                      Usage, WorkItemError)
+from ..model import ITEM_STATES, NEEDS_PROJECT, RESOLVED, Comment, Item, Project
 from .base import DEFAULT_ID_PATTERN, Backend
 
 API = "https://api.linear.app/graphql"
@@ -42,6 +43,14 @@ ITEM_BY_TYPE = {"triage": "backlog", "backlog": "backlog", "unstarted": "todo",
 PROJECT_BY_TYPE = {"backlog": "later", "planned": "next", "started": "now",
                    "paused": "later", "completed": "done", "canceled": "dropped"}
 
+# What a Linear personal API key starts with. Only a value shaped like one is
+# ever sent: the binding, which anyone with commit access writes, names the
+# variable, and must not be able to send some other secret to Linear.
+KEY_PREFIX = "lin_api_"
+
+# Linear's limit on a project's summary, which holds the done-when.
+SUMMARY_MAX = 255
+
 PAGE = 100
 # Pages read before a listing gives up. A listing cut short would read as a
 # smaller board, so running out is an error, never a silent truncation.
@@ -53,7 +62,10 @@ ISSUE = """id identifier title description url createdAt
     state { name type }
     project { id name }
     assignee { id name displayName }
-    inverseRelations(first: 50) { nodes { id type issue { identifier } } }"""
+    inverseRelations(first: 50) {
+      nodes { id type issue { identifier state { name type } } }
+      pageInfo { hasNextPage }
+    }"""
 
 COMMENT = "id body createdAt user { name displayName }"
 
@@ -61,10 +73,21 @@ PROJECT = """id slugId name description content url priority sortOrder startDate
     status { name type }"""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect: following one would carry the key to wherever
+    Location points, and a redirected POST loses its query anyway."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class Transport:
     """One GraphQL request per call, to Linear's API with a personal key."""
 
-    def __init__(self, key, url=API, timeout=10):
+    def __init__(self, key, timeout, url=API):
         self.key = key
         self.url = url
         self.timeout = timeout
@@ -75,20 +98,31 @@ class Transport:
         request = urllib.request.Request(self.url, data=body, method="POST", headers={
             "Content-Type": "application/json", "Authorization": self.key})
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with _OPENER.open(request, timeout=self.timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise CredentialRejected(f"Linear refused the API key (HTTP {e.code})")
-            raw = e.read()
-            if not raw:
-                raise BackendError(f"Linear answered HTTP {e.code}")
+            if 300 <= e.code < 400:
+                raise BackendError(f"Linear answered with a redirect (HTTP {e.code}); it is not "
+                                   "followed, so the key stays with the configured endpoint")
+            status = e.code
+            try:
+                raw = e.read()
+            except (http.client.HTTPException, OSError):
+                raise BackendError(f"Linear answered HTTP {status}, its answer cut short")
         except (urllib.error.URLError, OSError) as e:
             reason = getattr(e, "reason", e)
             raise BackendError(f"Linear is unreachable ({reason})")
+        except http.client.HTTPException as e:
+            raise BackendError(f"Linear's answer was cut short ({type(e).__name__})")
+        else:
+            status = None
         try:
             payload = json.loads(raw)
         except ValueError:
+            if status:
+                raise BackendError(f"Linear answered HTTP {status}")
             raise BackendError("Linear answered with something other than JSON")
         if not isinstance(payload, dict):
             raise BackendError("Linear answered with an unexpected shape")
@@ -130,6 +164,7 @@ def _comment(node):
 class LinearBackend(Backend):
     name = "linear"
     INSTEAD = {}
+    timeout = 10
 
     def __init__(self, config, transport=None):
         super().__init__(config)
@@ -138,7 +173,6 @@ class LinearBackend(Backend):
         self.state_names = {k: v for k, v in config.states.items()}
         self.status_names = {k: v for k, v in config.project_states.items()}
         self._transport = transport
-        self.timeout = 10
         self._team_node = None
         self._workflow = None
         self._statuses = None
@@ -156,7 +190,7 @@ class LinearBackend(Backend):
             "project comment posts a comment on the Linear project",
             "project priority is Linear's: 1 urgent to 4 low, 0 for none",
             "a project's done-when is its summary (Linear's short description, "
-            "at most 255 characters); --description is its content",
+            "at most 255 characters); --description-stdin sets its content",
         ]
         return out
 
@@ -165,8 +199,17 @@ class LinearBackend(Backend):
     def _call(self, operation, query, variables=None):
         if self._transport is None:
             key = auth.lookup(self.auth_env, self.tree)
+            where = ("set it in the environment or in .env.local (this tree's or the main "
+                     "checkout's); create a personal API key in Linear under Settings → "
+                     "Security → Personal API keys")
             if not key:
-                raise CredentialMissing(f"{self.auth_env} is not set")
+                raise CredentialMissing(f"{self.auth_env} is not set", instead=where)
+            if not key.startswith(KEY_PREFIX):
+                raise CredentialRejected(
+                    f"{self.auth_env} does not hold a Linear personal API key (one starts "
+                    f"{KEY_PREFIX}), so it is not sent",
+                    instead="replace its value with a personal API key from Linear's Settings → "
+                            "Security → Personal API keys")
             self._transport = Transport(key, timeout=self.timeout)
         payload = self._transport.post(operation, query, variables or {})
         _errors(payload)
@@ -175,31 +218,27 @@ class LinearBackend(Backend):
             raise BackendError("Linear answered without data")
         return data
 
-    def _paged(self, operation, query, variables, path):
-        """Every node of the connection at `path` in the answer, page by page.
-        The query takes `$after: String` and selects `pageInfo`."""
-        out, after = [], None
-        for _ in range(MAX_PAGES):
-            data = self._call(operation, query, dict(variables, after=after))
-            connection = data
-            for key in path:
-                connection = (connection or {}).get(key)
-            if connection is None:
-                raise NotFound(f"Linear has no {'.'.join(path)} for this query")
-            out.extend(_nodes(connection))
-            info = connection.get("pageInfo") or {}
-            if not info.get("hasNextPage"):
-                return out
-            after = info.get("endCursor")
-        raise BackendError(f"more than {MAX_PAGES * PAGE} results; narrow the query")
-
     def _mutate(self, operation, query, variables, field):
         result = self._call(operation, query, variables).get(field) or {}
         if not result.get("success"):
-            raise BackendError(f"Linear did not apply {field}")
+            raise BackendError(f"Linear did not apply the change ({operation})")
         return result
 
     # -- the team and its vocabulary ---------------------------------------------
+
+    def _one_team(self, data):
+        """The single team node the answer's `teams` holds."""
+        teams = _nodes(data.get("teams"))
+        if not teams:
+            raise Usage(f"no Linear team {self.team!r} is visible to this API key (linear.team in "
+                        "the binding; give the team's key or name)")
+        if len(teams) > 1:
+            raise Usage(f"{self.team!r} names more than one Linear team; give its key")
+        return teams[0]
+
+    def _too_many(self, what, narrow):
+        return BackendError(f"more than {MAX_PAGES * PAGE} {what}; a read is refused rather "
+                            f"than cut short. {narrow}")
 
     def _team_filter(self):
         """The team by its key when `team` is shaped like one, else by name:
@@ -216,13 +255,8 @@ query WorkItemTeam($filter: TeamFilter) {
     nodes { id key name states(first: 100) { nodes { id name type } } }
   }
 }""", {"filter": self._team_filter()})
-            teams = _nodes(data.get("teams"))
-            if not teams:
-                raise NotFound(f"no Linear team {self.team!r} is visible to this API key")
-            if len(teams) > 1:
-                raise Usage(f"{self.team!r} names more than one Linear team; give its key")
-            self._team_node = teams[0]
-            self._workflow = _nodes(teams[0].get("states"))
+            self._team_node = self._one_team(data)
+            self._workflow = _nodes(self._team_node.get("states"))
         return self._team_node["id"]
 
     def _state_id(self, state):
@@ -270,8 +304,13 @@ query WorkItemViewer { viewer { id name displayName } }""")["viewer"]
     # -- items -------------------------------------------------------------------
 
     def _item(self, node, order=0):
-        blocked = [r["issue"]["identifier"] for r in _nodes(node.get("inverseRelations"))
-                   if r.get("type") == "blocks" and r.get("issue")]
+        relations = node.get("inverseRelations") or {}
+        if (relations.get("pageInfo") or {}).get("hasNextPage"):
+            raise BackendError(f"{node['identifier']} has more relations than one read "
+                               "holds; its blockers are refused rather than cut short")
+        blocked = [r["issue"]["identifier"] for r in _nodes(relations)
+                   if r.get("type") == "blocks" and r.get("issue")
+                   and self._item_state(r["issue"].get("state")) not in RESOLVED]
         return Item(
             id=node["identifier"],
             title=node.get("title") or "",
@@ -285,8 +324,16 @@ query WorkItemViewer { viewer { id name displayName } }""")["viewer"]
             order=order,
         )
 
+    def _read_issue(self, item_id, operation, query, variables):
+        """An issue query's answer, a missing issue named by `item_id`: Linear
+        names only the kind of thing it could not find."""
+        try:
+            return self._call(operation, query, variables)
+        except NotFound:
+            raise NotFound(f"no Linear issue {item_id}")
+
     def _issue(self, item_id):
-        data = self._call("WorkItemIssue", """
+        data = self._read_issue(item_id, "WorkItemIssue", """
 query WorkItemIssue($id: String!) {
   issue(id: $id) { %s }
 }""" % ISSUE, {"id": item_id})
@@ -307,8 +354,8 @@ query WorkItemIssue($id: String!) {
             # not name; the exact method state is settled below.
             names = [self.state_names[s] for s in states if s in self.state_names]
             types = sorted({t for t, s in ITEM_BY_TYPE.items() if s in states})
-            clauses.append({"or": [{"state": {"name": {"in": names}}},
-                                   {"state": {"type": {"in": types}}}]})
+            clauses.append({"or": [{"state": {"name": {"eqIgnoreCase": n}}} for n in names] +
+                                  [{"state": {"type": {"in": types}}}]})
         if project:
             clauses.append({"project": {"id": {"eq": self._find_project(project)["id"]}}})
         if no_project:
@@ -318,13 +365,29 @@ query WorkItemIssue($id: String!) {
         if query:
             clauses.append({"or": [{"title": {"containsIgnoreCase": query}},
                                    {"description": {"containsIgnoreCase": query}}]})
-        nodes = self._paged("WorkItemIssues", """
-query WorkItemIssues($filter: IssueFilter, $after: String) {
+        nodes, after = [], None
+        for _ in range(MAX_PAGES):
+            # The team is read with the issues: an issue filter naming no team
+            # matches nothing, which must not read as an empty board.
+            data = self._call("WorkItemIssues", """
+query WorkItemIssues($team: TeamFilter, $filter: IssueFilter, $after: String) {
+  teams(filter: $team, first: 2) { nodes { id } }
   issues(filter: $filter, first: %d, after: $after) {
     nodes { %s }
     pageInfo { hasNextPage endCursor }
   }
-}""" % (PAGE, ISSUE), {"filter": {"and": clauses}}, ["issues"])
+}""" % (PAGE, ISSUE), {"team": self._team_filter(), "filter": {"and": clauses}, "after": after})
+            self._one_team(data)
+            connection = data.get("issues") or {}
+            nodes.extend(_nodes(connection))
+            info = connection.get("pageInfo") or {}
+            if not info.get("hasNextPage"):
+                break
+            after = info.get("endCursor")
+        else:
+            raise self._too_many("issues", "Narrow the listing with list's --state, --project or "
+                                           "--query; a project with this many open issues needs "
+                                           "some moved out of it.")
         items = [self._item(node, order) for order, node in enumerate(nodes, 1)]
         return [i for i in items if not states or i.state in states]
 
@@ -332,16 +395,26 @@ query WorkItemIssues($filter: IssueFilter, $after: String) {
         return self._item(self._issue(item_id))
 
     def comments(self, item_id):
-        data = self._call("WorkItemComments", """
-query WorkItemComments($id: String!) {
+        out, after = [], None
+        for _ in range(MAX_PAGES):
+            data = self._read_issue(item_id, "WorkItemComments", """
+query WorkItemComments($id: String!, $after: String) {
   issue(id: $id) {
-    comments(first: 100) { nodes { %s } }
+    comments(first: %d, after: $after) {
+      nodes { %s }
+      pageInfo { hasNextPage endCursor }
+    }
   }
-}""" % COMMENT, {"id": item_id})
-        if not data.get("issue"):
-            raise NotFound(f"no Linear issue {item_id}")
-        out = [_comment(node) for node in _nodes(data["issue"].get("comments"))]
-        return sorted(out, key=lambda c: c.created or "")
+}""" % (PAGE, COMMENT), {"id": item_id, "after": after})
+            if not data.get("issue"):
+                raise NotFound(f"no Linear issue {item_id}")
+            connection = data["issue"].get("comments") or {}
+            out.extend(_comment(node) for node in _nodes(connection))
+            info = connection.get("pageInfo") or {}
+            if not info.get("hasNextPage"):
+                return sorted(out, key=lambda c: c.created or "")
+            after = info.get("endCursor")
+        raise self._too_many(f"comments on {item_id}", "Read them in Linear.")
 
     def _check_title(self, title):
         if not title.strip() or "\n" in title:
@@ -353,7 +426,7 @@ query WorkItemComments($id: String!) {
         state = state or "backlog"
         if state not in ITEM_STATES:
             raise Usage(f"{state!r} is not a state")
-        if state in ("todo", "in_progress", "in_review") and not project:
+        if state in NEEDS_PROJECT and not project:
             raise Usage("a queued or worked item belongs to a project; pass --project, or file it as backlog")
         blockers = [self._issue(b)["id"] for b in blocked_by]
         new = {"teamId": self._team_id(), "title": title, "description": description,
@@ -364,22 +437,41 @@ query WorkItemComments($id: String!) {
 mutation WorkItemCreateIssue($input: IssueCreateInput!) {
   issueCreate(input: $input) { success issue { id identifier } }
 }""", {"input": new}, "issueCreate")["issue"]
-        for blocker in blockers:
-            self._relate(blocker, created["id"])
+        failed = []
+        for name, blocker in zip(blocked_by, blockers):
+            try:
+                self._relate(blocker, created["id"])
+            except WorkItemError as e:
+                failed.append((name, e.message))
+        if failed:
+            identifier = created["identifier"]
+            raise BackendError(
+                f"{identifier} was created, but linking its blockers failed ("
+                + "; ".join(f"{name}: {why}" for name, why in failed)
+                + "); finish with " + " and ".join(
+                    f"`work-item link {identifier} --blocked-by {name}`" for name, _ in failed)
+                + " rather than creating it again")
         return self.get_item(created["identifier"])
 
     def _update(self, item_id, change):
-        self._mutate("WorkItemUpdateIssue", """
+        try:
+            self._mutate("WorkItemUpdateIssue", """
 mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
   issueUpdate(id: $id, input: $input) { success }
 }""", {"id": item_id, "input": change}, "issueUpdate")
+        except NotFound as e:
+            # Only the issue is renamed: a project or state the input names
+            # keeps Linear's own message.
+            if re.search(r"\bissue\b", e.message, re.I):
+                raise NotFound(f"no Linear issue {item_id}")
+            raise
 
     def edit_item(self, item_id, title=None, project=None, clear_project=False, description=None):
         change = {}
         if title is not None:
             change["title"] = self._check_title(title)
         if clear_project:
-            if self.get_item(item_id).state in ("todo", "in_progress", "in_review"):
+            if self.get_item(item_id).state in NEEDS_PROJECT:
                 raise Usage("a queued or worked item belongs to a project; move it to backlog first")
             change["projectId"] = None
         elif project is not None:
@@ -390,9 +482,18 @@ mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
         return self.get_item(item_id)
 
     def set_state(self, item_id, state):
-        if state in ("todo", "in_progress", "in_review") and not self.get_item(item_id).project:
+        if state in NEEDS_PROJECT and not self.get_item(item_id).project:
             raise Usage("a queued or worked item belongs to a project; set its project first")
         self._update(item_id, {"stateId": self._state_id(state)})
+
+    def claim(self, item_id):
+        """Refuse what can be checked before any write — an item with no
+        project, a state the team lacks — so such a refusal leaves nothing
+        behind on the shared board."""
+        if not self.get_item(item_id).project:
+            raise Usage("a queued or worked item belongs to a project; set its project first")
+        self._state_id("in_progress")
+        return super().claim(item_id)
 
     def assign_self(self, item_id):
         self._update(item_id, {"assigneeId": self._me()["id"]})
@@ -401,6 +502,8 @@ mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
         if not body.strip():
             raise Usage("an empty comment")
         if edit:
+            if edit not in {c.id for c in self.comments(item_id)}:
+                raise NotFound(f"no comment {edit} on {item_id}")
             node = self._mutate("WorkItemEditComment", """
 mutation WorkItemEditComment($id: String!, $input: CommentUpdateInput!) {
   commentUpdate(id: $id, input: $input) {
@@ -429,6 +532,7 @@ mutation WorkItemBlock($input: IssueRelationCreateInput!) {
         blocker = self._issue(blocker_id)
         if item["id"] == blocker["id"]:
             raise Usage("an item cannot block itself")
+        self._item(item)  # refuses an issue with more relations than one read holds
         existing = [r for r in _nodes(item.get("inverseRelations"))
                     if r.get("type") == "blocks"
                     and (r.get("issue") or {}).get("identifier") == blocker["identifier"]]
@@ -445,9 +549,8 @@ mutation WorkItemUnblock($id: String!) {
     # -- projects ----------------------------------------------------------------
 
     def _team_projects(self):
-        """The team's projects, read once per run and again after a project
-        changes. Paged by hand: the connection sits under the team, which
-        _paged's path cannot reach into."""
+        """The team's projects in Linear's manual order, read once per run and
+        again after a project changes."""
         if self._projects is None:
             self._projects = self._read_projects()
         return self._projects
@@ -466,18 +569,13 @@ query WorkItemProjects($filter: TeamFilter, $after: String) {
     }
   }
 }""" % (PAGE, PROJECT), {"filter": self._team_filter(), "after": after})
-            teams = _nodes(data.get("teams"))
-            if not teams:
-                raise NotFound(f"no Linear team {self.team!r} is visible to this API key")
-            if len(teams) > 1:
-                raise Usage(f"{self.team!r} names more than one Linear team; give its key")
-            connection = teams[0].get("projects") or {}
+            connection = self._one_team(data).get("projects") or {}
             out.extend(_nodes(connection))
             info = connection.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 return sorted(out, key=lambda p: p.get("sortOrder") or 0)
             after = info.get("endCursor")
-        raise BackendError(f"more than {MAX_PAGES * PAGE} projects")
+        raise self._too_many("projects", "Archive finished projects in Linear.")
 
     def _project(self, node, order=0):
         return Project(
@@ -494,12 +592,20 @@ query WorkItemProjects($filter: TeamFilter, $after: String) {
         )
 
     def _find_project(self, ref):
-        """The project node `ref` names: by its slug id, its UUID or its name."""
+        """The project node `ref` names: by its slug id or UUID, else by a name
+        no other project shares — names are free text, so an id always wins
+        and an ambiguous name is refused rather than guessed."""
         wanted = ref.strip().casefold()
-        for node in self._team_projects():
-            if wanted in (node["slugId"].casefold(), node["id"].casefold(),
-                          (node.get("name") or "").casefold()):
+        nodes = self._team_projects()
+        for node in nodes:
+            if wanted in (node["slugId"].casefold(), node["id"].casefold()):
                 return node
+        named = [node for node in nodes if (node.get("name") or "").casefold() == wanted]
+        if len(named) > 1:
+            raise Usage(f"{len(named)} Linear projects are named {ref!r}; give one's id "
+                        "(" + ", ".join(node["slugId"] for node in named) + ")")
+        if named:
+            return named[0]
         raise NotFound(f"no Linear project {ref!r} in team {self.team}")
 
     def list_projects(self, statuses=None):
@@ -511,17 +617,27 @@ query WorkItemProjects($filter: TeamFilter, $after: String) {
         node = self._find_project(project_id)
         return self._project(node, nodes.index(node) + 1)
 
+    def _check_name(self, name):
+        if not name.strip() or "\n" in name:
+            raise Usage("a project name is one non-empty line")
+        return name.strip()
+
+    def _check_done_when(self, done_when):
+        if done_when and len(done_when) > SUMMARY_MAX:
+            raise Usage(f"a done-when is at most {SUMMARY_MAX} characters on Linear, where it is "
+                        "the project's summary; put the rest in the description")
+
     def _check_priority(self, priority):
         if priority is not None and priority not in PRIORITIES:
             raise Usage("a Linear project priority is 1 (urgent) to 4 (low), or 0 for none")
 
     def create_project(self, name, status, done_when=None, description="", priority=None):
-        if not name.strip() or "\n" in name:
-            raise Usage("a project name is one non-empty line")
+        name = self._check_name(name)
         if status not in ("later", "next", "now"):
             raise Usage("a new project starts later, next or now")
         self._check_priority(priority)
-        new = {"name": name.strip(), "teamIds": [self._team_id()],
+        self._check_done_when(done_when)
+        new = {"name": name, "teamIds": [self._team_id()],
                "statusId": self._status_id(status), "content": description}
         if done_when:
             new["description"] = done_when
@@ -546,10 +662,9 @@ mutation WorkItemUpdateProject($id: String!, $input: ProjectUpdateInput!) {
         node = self._find_project(project_id)
         change = {}
         if name is not None:
-            if not name.strip() or "\n" in name:
-                raise Usage("a project name is one non-empty line")
-            change["name"] = name.strip()
+            change["name"] = self._check_name(name)
         if done_when is not None:
+            self._check_done_when(done_when)
             change["description"] = done_when
         if description is not None:
             change["content"] = description

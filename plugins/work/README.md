@@ -37,7 +37,7 @@ Committed, so every worktree shares it. Credentials never go in it.
 
 The full rules are in [`schema/work-item-source.schema.json`](schema/work-item-source.schema.json); `work-item config validate` checks them.
 
-**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key; see [the Linear mapping](docs/mappings/linear.md).
+**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default; an upper-case name containing the tracker's, so a committed binding can't name an unrelated secret) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key; see [the Linear mapping](docs/mappings/linear.md).
 
 ## The `work-item` CLI
 
@@ -57,7 +57,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | `comment <id> [--edit <comment-id>]` | Comment from stdin |
 | `link <id> --blocked-by <id> [--remove]` | Blockers |
 | `tick <id> <index\|text> [--uncheck]` | Tick a checklist box |
-| `queue [--project p]` | The ready items in the method's order, what each now project waits on, and the top next project |
+| `queue [--project p]` | The ready items in the method's order, what each now project waits on (`empty`: it has no open items), and the top next project |
 | `project list [--status s,…]` · `get` · `create --name n --status s [--done-when d] [--priority n]` · `edit` · `move <id> <status>` · `comment` | Projects |
 
 | Exit | Meaning |

@@ -12,8 +12,9 @@ PLANNED = {
 
 
 def narrowed(pattern, bound=""):
-    """`pattern`, or, where it is the bare ABC-123 shape — which also matches
-    headings like UTF-8 — the key of `bound`, the item a tree is bound to."""
+    """`pattern`, or, where that is the bare ABC-123 shape — which also matches
+    headings like UTF-8 — and `bound`, the item a tree is bound to, has that
+    shape, a pattern for ids under `bound`'s key."""
     if pattern == DEFAULT_ID_PATTERN and re.match(DEFAULT_ID_PATTERN + "$", bound):
         return re.escape(bound.rsplit("-", 1)[0]) + r"-\d+"
     return pattern

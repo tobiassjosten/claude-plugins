@@ -15,9 +15,7 @@ from . import config as configmod
 from . import gitutil, marker, queue
 from .backends import for_config
 from .errors import Usage, WorkItemError
-from .model import ITEM_STATES, PROJECT_STATES, RESOLVED
-
-OPEN = [s for s in ITEM_STATES if s not in RESOLVED]
+from .model import ITEM_STATES, OPEN, PROJECT_STATES
 
 
 def _states(value, allowed):
@@ -193,10 +191,14 @@ def run(args):
     if v == "tick":
         return backend.tick(args.id, args.box, checked=not args.uncheck)
     if v == "queue":
-        # Open items only: a blocker the listing lacks is resolved, which keeps
-        # a tracker's years of done issues out of the read.
-        return queue.build(backend.list_projects(), backend.list_items(states=OPEN),
-                           marker.claimed_ids(tree), only_project=args.project)
+        # Only the Now projects' open items, the only ones the queue weighs:
+        # a tracker's backlog and years of done issues stay out of the read,
+        # and an item's blocked_by already lists only its open blockers.
+        only = backend.get_project(args.project).id if args.project else None
+        projects = backend.list_projects()
+        items = [item for p in projects if p.status == "now" and only in (None, p.id)
+                 for item in backend.list_items(states=list(OPEN), project=p.id)]
+        return queue.build(projects, items, marker.claimed_ids(tree), only_project=only)
 
     a = args.action
     if a == "list":
