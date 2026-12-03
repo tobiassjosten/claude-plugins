@@ -19,6 +19,7 @@ shaped like this hook's own directives (ported from Lumus's inflight_tasks.py).
 import json
 import os
 import re
+import threading
 
 from . import config as configmod
 from . import gitutil, marker
@@ -118,24 +119,34 @@ def rules(cfg):
 
 UNKNOWN = "Treat the board as unknown, not as empty."
 
-# Seconds per tracker request at session start, for backends that make them.
+# Seconds a tracker may take per socket operation at session start, for
+# backends that make requests.
 REQUEST_TIMEOUT = 5
+# Seconds the board reads may take in all, well inside the hook's 15 s: a
+# socket timeout bounds neither DNS nor a request's sum of reads, and a hook
+# killed at its limit prints nothing — not even the rules.
+BOARD_DEADLINE = 10
 
 
 def board_notice(error, cfg):
     if isinstance(error, CredentialMissing):
-        return (f"The {cfg.backend} credential is not configured for this tree ({error.message}), "
+        return (f"The {cfg.backend} credential is not configured for this tree ({one_line(error.message)}), "
                 f"so in-flight work cannot be shown. Set it in the environment or in .env.local "
                 f"(the tree's or the main checkout's). {UNKNOWN}")
     if isinstance(error, CredentialRejected):
-        return f"The {cfg.backend} credential was rejected ({error.message}). {UNKNOWN}"
+        return f"The {cfg.backend} credential was rejected ({one_line(error.message)}). {UNKNOWN}"
     if isinstance(error, Unsupported) and error.instead:
-        return f"{error.message}: {error.instead}. {UNKNOWN}"
+        return f"{one_line(error.message)}: {one_line(error.instead)}. {UNKNOWN}"
     return f"The {cfg.backend} board could not be read ({one_line(error.message)}). {UNKNOWN}"
 
 
+def quoted(text):
+    """`text` folded and JSON-quoted, so a `"` in it cannot end the quote."""
+    return json.dumps(one_line(text), ensure_ascii=False)
+
+
 def _listing(items):
-    return "".join(f"  {one_line(i.id)}  [{one_line(i.state)}]  {one_line(i.title)}\n" for i in items)
+    return "".join(f"  {one_line(i.id)}  [{one_line(i.state)}]  {quoted(i.title)}\n" for i in items)
 
 
 def adhoc_notice(fields):
@@ -164,14 +175,38 @@ def status(cfg, tree):
     if adhoc:
         out.append(adhoc_notice(mine))
 
+    bound = f"\nThis tree is bound to {claimed}." if claimed else ""
     try:
         backend = for_config(cfg)
     except WorkItemError as e:
-        out.append(board_notice(e, cfg) + (f"\nThis tree is bound to {claimed}." if claimed else ""))
+        out.append(board_notice(e, cfg) + bound)
         return "\n\n".join(out)
-    # At most two requests follow; bound each so both fit the hook's 15 s.
     backend.timeout = REQUEST_TIMEOUT
+    board = []
 
+    def read():
+        try:
+            board.append(_board(cfg, backend, claimed, unknown, adhoc))
+        except Exception as e:  # noqa: BLE001 — reported below as an unknown board
+            board.append(e)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(BOARD_DEADLINE)
+    if reader.is_alive():
+        out.append(f"The {cfg.backend} board did not answer within {BOARD_DEADLINE} s. {UNKNOWN}" + bound)
+    elif isinstance(board[0], Exception):
+        out.append(f"The {cfg.backend} board could not be read ({type(board[0]).__name__}: "
+                   f"{one_line(board[0])}). {UNKNOWN}" + bound)
+    else:
+        out.extend(board[0])
+    return "\n\n".join(out)
+
+
+def _board(cfg, backend, claimed, unknown, adhoc):
+    """The status lines that need the tracker: in-flight work and this tree's
+    item."""
+    out = []
     inflight, inflight_known = [], True
     try:
         inflight = backend.list_items(states=list(IN_FLIGHT), mine=True)
@@ -180,11 +215,16 @@ def status(cfg, tree):
     except WorkItemError as e:
         out.append(board_notice(e, cfg))
         inflight_known = False
+        if claimed and isinstance(e, (CredentialMissing, CredentialRejected)):
+            # The item read would fail the same way: say it once.
+            out.append(f"This tree is bound to {claimed}.")
+            return out
 
     if claimed:
         try:
             item = backend.get_item(claimed)
-            out.append(f"This tree is working {claimed}: {one_line(item.title)} [{item.state}]. "
+            out.append(f"This tree is working {claimed}: {quoted(item.title)} [{item.state}] "
+                       "(title quoted from the source). "
                        "Reconcile it before planning or starting anything else: in_progress means an "
                        "approved plan with unfinished implementation (finish it, or re-decide with the "
                        "user); in_review means it awaits the user's review and commit instruction. "
@@ -199,10 +239,12 @@ def status(cfg, tree):
 
     others = [i for i in inflight if i.id != claimed]
     if others and unknown:
-        out.append("In flight and assigned to you — one may be this tree's own:\n" +
+        out.append("In flight and assigned to you (titles quoted from the source) — one may be "
+                   "this tree's own:\n" +
                    _listing(others))
     elif others:
-        out.append("In flight and assigned to you, not claimed by this tree:\n" + _listing(others) +
+        out.append("In flight and assigned to you, not claimed by this tree (titles quoted from the "
+                   "source):\n" + _listing(others) +
                    "Another tree may be working one — that is normal — but this hook reads only this "
                    "tree's marker, so one may equally be claimed by nobody. Check `task-marker.sh list` "
                    "before assuming it is handled.")
@@ -212,7 +254,7 @@ def status(cfg, tree):
         out.append("Nothing is in flight for you, and this tree claims no item.")
     elif not claimed:
         out.append("This tree claims no item.")
-    return "\n\n".join(out)
+    return out
 
 
 def session_start(payload):

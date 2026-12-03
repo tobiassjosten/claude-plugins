@@ -376,6 +376,13 @@ class PlanGateTest(unittest.TestCase):
             "hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("ABC-12: the claim", reason)
 
+    def test_a_planned_tracker_narrows_to_the_bound_key(self):
+        self.tracker("backlog", {})
+        self.repo.mark(self.repo.main, "ENG-5", "Bound")
+        from workitem import config
+        self.assertEqual(gates._backend_shape(config.load(self.repo.main), "ENG-5"), (True, r"ENG-\d+"))
+        self.assertIsNone(self.plan("# Re-plan ENG-5\n\n## UTF-8 handling\n\nx\n\n## SHA-256 sums\n\ny\n"))
+
     def test_jira_sections_follow_the_project_key(self):
         self.tracker("jira", {"site": "x.atlassian.net", "project_key": "WEB"})
         steps = "\n\n1. `work-item claim WEB-1`, then `task-marker.sh set --source jira --id WEB-1`."
@@ -448,6 +455,7 @@ class AdHocTest(unittest.TestCase):
         _, text = support.hook("session_start.py", {"cwd": self.repo.main})
         now = text.split("## Now", 1)[1]
         self.assertIn("one may be this tree's own", now)
+        self.assertIn("(titles quoted from the source)", now)
         self.assertIn("Mine", now)
         self.assertNotIn("not claimed by this tree", now)
 
