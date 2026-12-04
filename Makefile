@@ -13,3 +13,4 @@ names:
 
 test:
 	@for tests in plugins/*/tests; do echo "unittest $$tests"; (cd "$$tests" && python3 -m unittest discover -q) || exit 1; done
+	@for suite in plugins/*/tests/*.test.sh; do [ -e "$$suite" ] || continue; echo "sh $$suite"; sh "$$suite" || exit 1; done

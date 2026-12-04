@@ -13,7 +13,7 @@ The `tobiassjosten` Claude Code plugin marketplace. [README.md](README.md) cover
 
 ## Verification
 
-`make check` must pass: `claude plugin validate` for the marketplace and each plugin, `check-names.py`, and each plugin's `unittest` suite. The README notices `claude plugin validate` prints concern submission to Anthropic's plugin directory only.
+`make check` must pass: `claude plugin validate` for the marketplace and each plugin, `check-names.py`, and each plugin's `unittest` suite and `tests/*.test.sh` shell suites. The README notices `claude plugin validate` prints concern submission to Anthropic's plugin directory only.
 
 ## Live systems
 

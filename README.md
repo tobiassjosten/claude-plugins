@@ -51,10 +51,10 @@ Plugins installed from GitHub are copies in `~/.claude/plugins/cache/`; editing 
 Before every change:
 
 ```sh
-make check    # claude plugin validate, the naming checks, every plugin's unittest suite
+make check    # claude plugin validate, the naming checks, every plugin's test suites
 ```
 
-The suites are stdlib `unittest` against throwaway git repositories; they never touch a live tracker. API-backed backends are tested against recorded or hand-written fixtures.
+The suites are stdlib `unittest` and POSIX `sh` scripts (`tests/*.test.sh`) against throwaway git repositories; they never touch a live tracker. API-backed backends are tested against recorded or hand-written fixtures.
 
 ## Roll out
 

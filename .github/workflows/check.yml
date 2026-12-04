@@ -17,5 +17,6 @@ jobs:
       - run: make validate names
       # The tests run on the oldest Python the plugins promise to run on — 3.9,
       # macOS's own python3 — which hosted runners no longer carry. The full
-      # image has the git and make the tests need.
-      - run: docker run --rm -v "$PWD:/w" -w /w python:3.9 make test
+      # image has the git and make the tests need; jq is added so the review
+      # plugin's stacked-branch cases run rather than skip.
+      - run: docker run --rm -v "$PWD:/w" -w /w python:3.9 sh -c 'apt-get update -qq && apt-get install -qq -y jq >/dev/null && make test'
