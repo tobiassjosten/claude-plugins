@@ -6,7 +6,7 @@ A Claude Code plugin marketplace for planning and delivering work by one method,
 |---|---|---|---|
 | [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; later the planning and work skills (`/work:next`, `/work:forge`, `/work:groom`, …) | per project | foundation, gates and the Linear backend |
 | `delivery` | `/commit`, `/ship`, `/abandon`, the worktree procedure, the task marker | user-wide | planned |
-| `review` | `/review`, `/polish`, `/focused-review`, `/review-pr`, the lenses | user-wide | planned |
+| [`review`](plugins/review/) | `/review:change`, `/review:polish`, `/review:pr`, `/review:verify`, the fanned-out reviewers | user-wide | ported, not yet enabled |
 
 `work` depends on `delivery` and `review`, and `delivery` on `review`. A plugin reaches another only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only.
 
@@ -77,6 +77,14 @@ Checked on 2026-12-01, the same way:
 - A **bare skill name does not resolve** to a plugin skill: under `claude -p`, `/adhoc` reached Claude as plain text while `/work:adhoc` ran the skill. Plugin skills are invoked by their namespaced name.
 - A **PreToolUse `deny`** with a reason reaches Claude, which reports the reason and the ways on rather than working around it.
 - `claude -p` offers no ExitPlanMode, so the plan gate is checked by its tests only; its `tool_input.plan` input is the one Lumus's plan gate has relied on.
+
+Checked on 2026-12-03, the same way:
+
+- A plugin agent is spawned with its **scoped name** as `subagent_type`: `review:code-reviewer` ran the plugin's agent while a user-level `code-reviewer` stayed registered beside it.
+- `${CLAUDE_PLUGIN_ROOT}` is substituted in a plugin **agent's** body, and `${CLAUDE_SKILL_DIR}` in a skill's `` !`…` `` lines.
+- A plugin's **`bin/` is on PATH inside a subagent** too, not only the main session.
+- A skill with **`user-invocable: false`** is still loaded through the Skill tool by its scoped name (`review:fanout`).
+- Skill **arguments count from zero**: the first is `$0`, `$1` the second (the docs say so; `/review:pr` passed an empty `$1` until it used `$0`). A failing `` !`…` `` command stops the skill with the command's error.
 
 Still to check: how a user-level local-path marketplace and a project-level GitHub one under the same name `tobiassjosten` interact.
 
