@@ -4,11 +4,9 @@ A Claude Code plugin marketplace for planning and delivering work by one method,
 
 | Plugin | What it carries | Enable | Status |
 |---|---|---|---|
-| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; later the planning and work skills (`/work:next`, `/work:forge`, `/work:groom`, …) | per project | foundation, gates and the Linear backend |
-| `delivery` | `/commit`, `/ship`, `/abandon`, the worktree procedure, the task marker | user-wide | planned |
-| [`review`](plugins/review/) | `/review:change`, `/review:polish`, `/review:pr`, `/review:verify`, the fanned-out reviewers | user-wide | ported, not yet enabled |
+| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; reviewing (`/work:review`, `/work:polish`, `/work:review-pr`, `/work:verify`) and delivering (`/work:commit`, `/work:ship`, `/work:abandon`, `/work:release`), the task marker and the worktree procedures; later the planning skills (`/work:next`, `/work:forge`, `/work:groom`, …) | user-wide or per project | ported up to delivery, not yet enabled |
 
-`work` depends on `delivery` and `review`, and `delivery` on `review`. A plugin reaches another only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only.
+One plugin, because its parts lean on each other's files throughout: shipping runs the review, the review targets trees and names the task marker, and the method's gates read that marker. Should a later plugin join it, it reaches `work` only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only.
 
 ## Install
 
@@ -30,7 +28,7 @@ Register the marketplace and enable a plugin in a project's committed `.claude/s
 
 The marketplace applies once the folder is trusted. A project-level `false` overrides a user-level `true`, and `.claude/settings.local.json` overrides both, for opting out of a project-enabled plugin on one machine.
 
-When `work` starts in a project with no `.claude/work-item-source.json`, its session-start hook has Claude work the binding out from the project's own documentation, ask only for what is not documented, and write the file. See the [`work` README](plugins/work/README.md).
+`work` can equally be enabled user-wide, in `~/.claude/settings.json`, for its review and shipping commands everywhere. Tracked work is a separate opt-in: a project turns the method on by committing `.claude/work-item-source.json`, and without one the session-start hook says so in one line and the gates stay silent. See the [`work` README](plugins/work/README.md).
 
 ## Develop
 
@@ -78,7 +76,7 @@ Checked on 2026-12-01, the same way:
 - A **PreToolUse `deny`** with a reason reaches Claude, which reports the reason and the ways on rather than working around it.
 - `claude -p` offers no ExitPlanMode, so the plan gate is checked by its tests only; its `tool_input.plan` input is the one Lumus's plan gate has relied on.
 
-Checked on 2026-12-03, the same way:
+Checked on 2026-12-03, the same way, while the review commands were a plugin of their own named `review`:
 
 - A plugin agent is spawned with its **scoped name** as `subagent_type`: `review:code-reviewer` ran the plugin's agent while a user-level `code-reviewer` stayed registered beside it.
 - `${CLAUDE_PLUGIN_ROOT}` is substituted in a plugin **agent's** body, and `${CLAUDE_SKILL_DIR}` in a skill's `` !`…` `` lines.

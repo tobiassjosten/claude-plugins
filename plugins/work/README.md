@@ -1,6 +1,6 @@
 # work
 
-Plan and deliver tracked work by one method, whatever the project tracks work in: week-sized projects as Now/Next/Later bets, items with Context, Acceptance Criteria and Definition of Done, a gated lifecycle from filing to done, and one task per tree.
+Plan, review and deliver work by one method, whatever the project tracks work in: week-sized projects as Now/Next/Later bets, items with Context, Acceptance Criteria and Definition of Done, a gated lifecycle from filing to done, one task per tree — and the review, commit and publish commands that carry a change from the tree to the default branch.
 
 - **The method** — [`docs/method.md`](docs/method.md): the concepts, their reasons, and which parts are fixed or tunable.
 - **The always-on rules** — [`docs/rules.md`](docs/rules.md): what every session and subagent carries.
@@ -8,9 +8,27 @@ Plan and deliver tracked work by one method, whatever the project tracks work in
 
 ## Enabling it
 
-Enable `work@tobiassjosten` in the project's `.claude/settings.json` (see the [marketplace README](../../README.md#install)). At the first session the hook finds no `.claude/work-item-source.json` and has Claude set one up: work the binding out from the project's README, CLAUDE.md, docs and repository signals (a `backlog/` directory, a `TODO.md`, a tracker server in `.mcp.json`), ask you only for what is not documented, write the file and validate it.
+Enable `work@tobiassjosten` user-wide (`enabledPlugins` in `~/.claude/settings.json`) to have the review and shipping commands in every repository, or per project in its `.claude/settings.json` (`.claude/settings.local.json` for a repository you don't commit to); see the [marketplace README](../../README.md#install). Either way, a project **opts in to tracked work** by committing its binding, `.claude/work-item-source.json`. Without one, the session-start hook says in one line that the method is off there — naming any tracker signals it sees (a `backlog/` directory, a `TODO.md`, a tracker server in `.mcp.json`) — and the gates stay silent; ask Claude to set a binding up when you want one, and it follows [`docs/setup.md`](docs/setup.md).
 
 If the project's own `CLAUDE.md` states the method's rules (a task workflow, an issue template, hard rules), remove them when moving onto the plugin; otherwise they apply twice and may disagree.
+
+## Commands
+
+| Command | |
+|---|---|
+| `/work:adhoc <what>` | Put this tree in ad hoc mode (below). |
+| `/work:review` | Review everything not yet published, then fix the findings you pick, by class, and check the fixes. |
+| `/work:polish [N [M]] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review. |
+| `/work:review-pr <ref>` | Review a GitHub pull request — `123`, `repo#123`, `owner/repo#123` or a URL — and optionally post the findings to it as a comment review (never an approval). |
+| `/work:verify` | Run the project's verification set (its stated checks, else its toolchain's standard ones) and report each check. |
+| `/work:commit` | Commit the outstanding changes as atomic commits in the project's message convention. Never pushes. |
+| `/work:ship [review\|now] [target]` | Verify, commit, review what the publish would carry (or reuse `/work:polish`'s convergence record), publish by the project's branch model, watch the workflow runs, and move the bound item to done once it is on the default branch. |
+| `/work:abandon [tree]` | Remove a linked worktree whose work is dropped, after listing what that loses and asking once; return its item to the queue if you say so. |
+| `/work:release` | Draft and create a GitHub release from the default branch. |
+
+All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
+
+The shared procedures for publishing and trees are [`docs/publish.md`](docs/publish.md) (branch model, pushing, integrating a linked worktree), [`docs/workspace-tree.md`](docs/workspace-tree.md) (entering and targeting trees) and [`docs/workspace-hooks.md`](docs/workspace-hooks.md) (a project's own `provision` and `integrate` hook-points).
 
 ## The binding: `.claude/work-item-source.json`
 
@@ -46,7 +64,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | Verb | |
 |---|---|
 | `config show` · `config validate` | The resolved binding; its errors |
-| `capabilities` | What this backend supports, and what to do instead where it can't |
+| `capabilities` | What this backend supports, what to do instead where it can't, and whether its items live in the repository (`in_repository`) |
 | `whoami` | The current user |
 | `list [--state s,…] [--project p] [--mine] [--query q] [--no-project]` | Items |
 | `get <id> [--comments]` | One item, with its description and checklists |
@@ -54,6 +72,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | `edit <id> [--title t] [--project p \| --no-project] [--description-stdin]` | Change one |
 | `move <id> <state>` | Change state and read it back |
 | `claim <id>` | `in_progress` and assigned to you — how the source records a claim |
+| `release <id>` | Undo a claim: unassigned and back to `todo` |
 | `comment <id> [--edit <comment-id>]` | Comment from stdin |
 | `link <id> --blocked-by <id> [--remove]` | Blockers |
 | `tick <id> <index\|text> [--uncheck]` | Tick a checklist box |
@@ -72,21 +91,69 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | 7 | read-back mismatch: the change did not take |
 | 8 | a tree's task marker is there but unreadable |
 
+## Other commands on PATH
+
+- `task-marker` — the per-tree binding to one work item, at `$(git rev-parse --absolute-git-dir)/task.txt`: `set`, `rebind`, `get`, `check`, `clear`, `list`, `trees`.
+- `review-diff` — prepares a diff for review (`--tree` prints the working tree's snapshot hash, `--target` the publish target, `--transient` history a push would carry unread).
+- `review-state` — reads and writes the review directory, its ledger and its round records.
+- `push-runs` — finds the GitHub workflow runs a push started, and watches one.
+- `work-status` — the work segment for a status line (below).
+
+`-h` prints each one's usage.
+
+## Status line
+
+A plugin cannot set Claude Code's status line, but `work-status` prints the part of one this plugin knows about, for your own status line script to paste in: `◆ ID title` for the item this tree is bound to (red, as `◆ ID @branch` or `◆ ?`, when the marker names another branch or no ID), and in a main checkout `⇡ a b c` for the task trees under `.claude/worktrees/` still holding work. One line or nothing, always exit 0, ANSI colours unless `--plain`; `--title-max N` clips the title (default 40). Tracker text is cleaned of control and bidi characters first.
+
+The status line command gets neither `CLAUDE_PLUGIN_ROOT` nor, as documented, the plugin's `bin/` on its PATH, and an installed plugin's directory changes with each version. So the SessionStart hook records the current `bin/` in `~/.claude/work-plugin-bin`, and a status line finds the command there. It is one file for the machine, and the last session to start wins: a session that loads the plugin from a checkout (`--plugin-dir`, or a marketplace added from a local path) points every session's status line at that checkout's `bin/` until another session starts.
+
+```bash
+work_status=$(command -v work-status || printf '%s/work-status' "$(cat ~/.claude/work-plugin-bin 2>/dev/null)")
+segment=$([ -x "$work_status" ] && "$work_status" --dir "$cwd")
+```
+
+`$cwd` is the session's working directory from the JSON the status line receives on stdin (`.workspace.current_dir`). A caller that prints through `printf '%b'` doubles the segment's backslashes first: `${segment//\\/\\\\}`.
+
+## Settings worth adding
+
+`/work:abandon` pre-approves the commands that destroy a tree's work, because its single question — after it has listed everything the removal would lose — is what licenses them. For a second prompt from the harness on the forced forms, keep them as `ask` rules in your own `~/.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "ask": ["Bash(git worktree remove --force:*)", "Bash(git branch -D:*)", "Bash(git worktree unlock:*)"]
+  }
+}
+```
+
+`/work:ship` likewise pre-approves `work-item comment` and `work-item move`, so the note it posts and the move to done reach the tracker without a prompt once its gates have passed.
+
+## State
+
+Per tree, in `$(git rev-parse --absolute-git-dir)/`: the task marker (`task.txt`), and the review directory (`review/`) with the review runs, the **ledger** of settled, rejected and decided findings and convergence records, and the **round records** of every review of the change. The review directory belongs to one change: `/work:ship` deletes it after a push. `review-state record` also appends each round to `~/.claude/review-rounds.log` (or `$REVIEW_ROUNDS_LOG`), which outlives the change.
+
 ## Hooks
 
-- **SessionStart** (startup, resume, clear, compact): with no binding, the setup brief; with an invalid one, its errors; otherwise the always-on rules, this tree's task marker and item, the in-flight items assigned to you, and a notice whenever the board could not be read — an unreadable board must never look like an empty one.
+- **SessionStart** (startup, resume, clear, compact): with no binding, one line saying the method is off here, plus this tree's task marker if it has one; with an invalid binding, its errors; otherwise the always-on rules, this tree's task marker and item, the in-flight items assigned to you, and a notice whenever the board could not be read — an unreadable board must never look like an empty one. In a main checkout, in every case, the task trees under `.claude/worktrees/` still holding uncommitted or unpublished work. It also keeps `~/.claude/work-plugin-bin` naming the plugin's `bin/`, for a status line (above).
 - **SubagentStart**: the always-on rules alone, because a subagent does not see session-start context.
 - **PreToolUse on `Write|Edit|NotebookEdit`, the edit gate**: refuses a write to a file a commit could carry when that file's tree is bound to no work item and is not in ad hoc mode. Silent outside a repository, inside the git directory, for ignored files, and with no valid binding (so setup can write it). Writes through Bash are not gated.
-- **PreToolUse on `ExitPlanMode`, the plan gate**: refuses a plan without its bookkeeping — `work-item claim` where the source claims, and `task-marker.sh set` always — or, in a plan for several items headed by their ids (bare or linked), an item without its own under any of its headings, other than the item this tree is already bound to. In an already bound tree, refuses a plan for one other item, which needs a tree of its own, and checks the items of a plan for several. Passes in an ad hoc tree, in an already bound tree for its own item, and for a plan with "No work item applies." on a line of its own, outside every item's section and code fence.
+- **PreToolUse on `ExitPlanMode`, the plan gate**: refuses a plan without its bookkeeping — `work-item claim` where the source claims, and `task-marker set` always — or, in a plan for several items headed by their ids (bare or linked), an item without its own under any of its headings, other than the item this tree is already bound to. In an already bound tree, refuses a plan for one other item, which needs a tree of its own, and checks the items of a plan for several. Passes in an ad hoc tree, in an already bound tree for its own item, and for a plan with "No work item applies." on a line of its own, outside every item's section and code fence.
 
 All of them fail open: an error inside a hook, or a failing git call, never stops a session or a tool call. The gates read local state only.
 
 ## Ad hoc mode
 
-`/work:adhoc <what>` puts this tree in ad hoc mode, for a small change or exploratory work with no item behind it: the item bookkeeping is waived, and committing on instruction, approving items and one change per tree still hold. Only the user starts it: the skill sets `disable-model-invocation`, and the rules forbid Claude binding a tree to `adhoc` itself. It ends with the tree. `/ship` does not handle an ad hoc marker yet. See [the method](docs/method.md#ad-hoc-mode).
+`/work:adhoc <what>` puts this tree in ad hoc mode, for a small change or exploratory work with no item behind it: the item bookkeeping is waived, and committing on instruction, approving items and one change per tree still hold. Only the user starts it: the skill sets `disable-model-invocation`, and the rules forbid Claude binding a tree to `adhoc` itself. It ends with the tree, or, in the main checkout, when `/work:ship` publishes the change. See [the method](docs/method.md#ad-hoc-mode).
 
 ## Development
 
 ```sh
-cd plugins/work/tests && python3 -m unittest discover
+(cd plugins/work/tests && python3 -m unittest discover)   # the Python suite, incl. the path guards
+sh plugins/work/tests/review-diff.test.sh                  # about 1.5 minutes
+sh plugins/work/tests/review-state.test.sh
+sh plugins/work/tests/task-marker.test.sh
+sh plugins/work/tests/push-runs.test.sh
+sh plugins/work/tests/gh-pr.test.sh
 ```
+
+`make check` at the root runs them all.
