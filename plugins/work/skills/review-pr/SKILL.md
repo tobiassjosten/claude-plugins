@@ -16,7 +16,7 @@ The PR reference was resolved by `gh-pr.sh` (bundled with this skill), which acc
 
 The threshold, categories, planned-work calibration, review method, output formats, and rules below govern this review:
 
-!`cat "${CLAUDE_PLUGIN_ROOT}/policy/core.md"`
+!`cat "${CLAUDE_PLUGIN_ROOT}/docs/review/core.md"`
 
 ## Pull request under review
 

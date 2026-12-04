@@ -1,0 +1,103 @@
+"""The plugin's files name each other by path, and many of those paths were
+rewritten from the dotfiles layout the review and delivery skills were ported
+from. These checks catch what such a rewrite leaves behind: a path into
+~/.claude/skills, a script called by its old `.sh` name, a reviewer spawned by
+the unscoped agent name, or a path to nothing."""
+
+import os
+import re
+import unittest
+
+PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Where the dotfiles kept the skills and agents this plugin now carries. Other
+# ~/.claude paths (the user's settings, the shared rounds log) are deliberate.
+HOME_CLAUDE = re.compile(r"(~|\$HOME|\$\{HOME\})/\.claude/(skills|agents)/")
+BIN = ("review-diff", "review-state", "task-marker", "push-runs", "work-item", "work-status")
+# The commands that were `.sh` scripts in the dotfiles layout.
+OLD_SH = ("review-diff", "review-state", "task-marker", "push-runs")
+# The skill names a round record may carry: review-state record refuses any
+# other, and they are the names from before the plugin (/ship for /work:ship).
+ROUND_BY = {"/polish", "/ship", "/review"}
+# A path the files name, up to a placeholder such as <lens>: a placeholder
+# path is checked as far as its directory.
+PATH_CHARS = r"[\w./-]+"
+
+
+def sources(tops=("agents", "bin", "docs", "hooks", "skills")):
+    """(path relative to the plugin, text) for every file the plugin ships
+    under `tops`: by default all but its tests, which name the scripts in ways
+    of their own, and its Python library, which names no file paths."""
+    for top in tops:
+        for root, _, files in os.walk(os.path.join(PLUGIN, top)):
+            for name in files:
+                if name.endswith(".pyc") or (name.endswith(".json") and top != "hooks"):
+                    continue
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as f:
+                    yield os.path.relpath(path, PLUGIN), f.read()
+
+
+def exists(base, found):
+    return os.path.exists(os.path.join(base, found.rstrip(".")))
+
+
+class PathsTest(unittest.TestCase):
+    def test_nothing_points_into_the_old_layout(self):
+        # lib/ too: its gate and hook messages tell the agent which command to
+        # run.
+        old_names = re.compile(r"\b(" + "|".join(OLD_SH) + r")\.sh\b")
+        for rel, text in sources(("agents", "bin", "docs", "hooks", "lib", "skills")):
+            for line in text.splitlines():
+                self.assertIsNone(HOME_CLAUDE.search(line), f"{rel}: {line.strip()[:120]}")
+                self.assertIsNone(old_names.search(line), f"{rel}: {line.strip()[:120]}")
+
+    def test_every_named_plugin_path_exists(self):
+        for rel, text in sources():
+            for found in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/(" + PATH_CHARS + ")", text):
+                self.assertTrue(exists(PLUGIN, found), f"{rel}: {found}")
+            skill_dir = os.path.dirname(os.path.join(PLUGIN, rel))
+            for found in re.findall(r"\$\{CLAUDE_SKILL_DIR\}/(" + PATH_CHARS + ")", text):
+                self.assertTrue(exists(skill_dir, found), f"{rel}: {found}")
+
+    def test_every_backticked_cross_reference_exists(self):
+        # The docs and skills name each other as `fanout/SKILL.md` (under
+        # skills/), `docs/review/core.md` (under the plugin root) and
+        # `publish.md` (under docs/).
+        for rel, text in sources():
+            for found in re.findall(r"`(\w[\w-]*/SKILL\.md)`", text):
+                self.assertTrue(exists(os.path.join(PLUGIN, "skills"), found), f"{rel}: {found}")
+            for found in re.findall(r"`(docs/" + PATH_CHARS + ")`", text):
+                self.assertTrue(exists(PLUGIN, found), f"{rel}: {found}")
+            for found in re.findall(r"`((?:publish|workspace-tree|workspace-hooks|method|rules)\.md)`", text):
+                self.assertTrue(exists(os.path.join(PLUGIN, "docs"), found), f"{rel}: {found}")
+
+    def test_the_scripts_are_executable(self):
+        for name in BIN:
+            self.assertTrue(os.access(os.path.join(PLUGIN, "bin", name), os.X_OK), name)
+        self.assertTrue(os.access(os.path.join(PLUGIN, "skills", "review-pr", "gh-pr.sh"), os.X_OK))
+
+    def test_round_records_name_a_skill_review_state_accepts(self):
+        found = 0
+        for rel, text in sources():
+            for value in re.findall(r"by=<?(/[\w:|/-]+)>?", text):
+                for name in value.split("|"):
+                    self.assertIn(name, ROUND_BY, f"{rel}: by={value}")
+                    found += 1
+        self.assertGreater(found, 0)
+        with open(os.path.join(PLUGIN, "bin", "review-state"), encoding="utf-8") as f:
+            self.assertIn("by=/(polish|ship|review) ", f.read())
+
+    def test_reviewers_are_spawned_by_the_plugins_agent(self):
+        spawns = 0
+        for rel, text in sources():
+            for kind in re.findall(r'subagent_type: "([^"]+)"', text):
+                self.assertEqual(kind, "work:code-reviewer", rel)
+                spawns += 1
+            for line in text.splitlines():
+                if re.search(r"\bspawn", line) and re.search(r"(?<![\w:])code-reviewer", line):
+                    self.assertIn("work:code-reviewer", line, f"{rel}: {line.strip()[:120]}")
+        self.assertGreaterEqual(spawns, 2, "the fan-out and the verifier both name the agent")
+
+
+if __name__ == "__main__":
+    unittest.main()

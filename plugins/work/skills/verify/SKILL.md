@@ -1,5 +1,5 @@
 ---
-description: Establish that a change is green — determine the project's verification set (its stated checks, else the standard ones for its toolchain) and run it. Run it on its own to check the working tree, or load it as the verification step of /review:polish, /ship and similar skills.
+description: Establish that a change is green — determine the project's verification set (its stated checks, else the standard ones for its toolchain) and run it. Run it on its own to check the working tree, or load it as the verification step of /work:polish, /work:ship and similar skills.
 ---
 
 # Verification (shared core)
@@ -15,4 +15,4 @@ Record which checks you settled on. The invoking skill refers back to this same 
 
 ## Run on its own
 
-Invoked by the user (`/review:verify`), determine the set as above, run every check, and report each by name with its state, giving a failing check's output. Fix nothing: getting to green is the user's call, or `/review:polish`'s.
+Invoked by the user (`/work:verify`), determine the set as above, run every check, and report each by name with its state, giving a failing check's output. Fix nothing: getting to green is the user's call, or `/work:polish`'s.

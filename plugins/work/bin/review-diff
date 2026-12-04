@@ -1,8 +1,8 @@
 #!/bin/sh
 # Prepare the changes under review as files on disk and print a short summary.
-# Shared by /review:change, /review:polish, /ship and the code-reviewer agent (via
+# Shared by /work:review, /work:polish, /work:ship and the code-reviewer agent (via
 # the fanout skill) so base selection and diff preparation live in one place.
-# /review:pr gathers its own diff and does not use this script.
+# /work:review-pr gathers its own diff and does not use this script.
 #
 # Usage:
 #   review-diff                 # auto: unpublished, outstanding, branch, or initial
@@ -18,7 +18,7 @@
 #   review-diff --tree          # print the working-tree snapshot hash and exit
 #   review-diff -h, --help      # print the usage and exit
 #
-# Modes (auto). The change under review is everything not yet published: /commit never
+# Modes (auto). The change under review is everything not yet published: /work:commit never
 # pushes, so commits can sit unpublished under the working tree, and a review that read
 # only the uncommitted part would let them out unread. So auto mode first names the
 # **publish target** — origin/<branch> when that ref exists and HEAD contains it (a branch
@@ -41,8 +41,8 @@
 #                   master, trunk that exists locally.
 #   - initial     — a repo with no commits yet: the empty tree → the working tree.
 #   - base        — with --base: merge-base(<commit>, HEAD) → the working tree, committed and
-#                   uncommitted alike. /ship uses it to review exactly what it is about to
-#                   publish (origin/<default>, the branch's own origin/ ref, or a stacked
+#                   uncommitted alike. /work:ship uses it to review exactly what it is about
+#                   to publish (origin/<default>, the branch's own origin/ ref, or a stacked
 #                   branch's parent as --target prints it). FROM is the merge base's
 #                   *tree*, not the commit, so it compares directly with the HEAD^{tree} an
 #                   outstanding run printed — the base= a ledger entry carries.
@@ -203,7 +203,7 @@ stack_parent() { # <branch>
 #     parent with unpushed work.
 #   - the local <parent>, when HEAD contains it and it holds commits origin/<parent> lacks
 #     (or there is no origin/<parent>): the parent has unpushed work under this branch,
-#     which /ship stops on rather than publish this branch's pull request with it.
+#     which /work:ship stops on rather than publish this branch's pull request with it.
 #   - origin/<parent> when HEAD contains the local <parent> and that holds nothing origin
 #     lacks — it may be behind, the stack not yet rebased — or HEAD contains origin/<parent>.
 #   - nothing, with a warning, when HEAD contains neither: the parent was rewritten and this
@@ -243,7 +243,7 @@ publish_target() {
 		return 0
 	fi
 	# A stacked branch publishes onto its parent: measured from the default branch, the review
-	# would take in the work of every branch below it, and /review:polish would fix that work
+	# would take in the work of every branch below it, and /work:polish would fix that work
 	# on the wrong branch.
 	if [ -n "$cur" ] && parent=$(stack_parent "$cur") &&
 		stack_target "$(printf '%s\n' "$parent" | sed -n 1p)" "$(printf '%s\n' "$parent" | sed -n 2p)"; then

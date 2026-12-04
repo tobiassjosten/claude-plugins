@@ -1,11 +1,11 @@
 #!/bin/sh
 # Behavioural tests for review-diff — the one piece of executable code the review skills
-# (/review:change, /review:polish, /ship) and the code-reviewer agent all run. Each case
+# (/work:review, /work:polish, /work:ship) and the code-reviewer agent all run. Each case
 # builds a throwaway repo under $TMPDIR and asserts on what the script printed and wrote —
 # bar the first, which only checks that the repo inherited none of the developer's git
 # config. Nothing here touches the repo it lives in.
 #
-# Run it with `make check`, or directly: sh plugins/review/tests/review-diff.test.sh
+# Run it with `make check`, or directly: sh plugins/work/tests/review-diff.test.sh
 #
 # The bugs this exists to catch are behavioural, not syntactic — an empty per-file diff
 # for a non-ASCII path, a pathspec resolved against the wrong directory, an awk that goes
@@ -213,7 +213,7 @@ t1=$(tree_of)
 t2=$(tree_of)
 assert_eq "$t1" "$t2" "the same tree hashes twice"
 assert_eq "$before" "$(git status --porcelain)" "leaves the real index untouched"
-# /review:polish records meta.txt's TREE as `converged: tree=<hash>` and /ship compares it
+# /work:polish records meta.txt's TREE as `converged: tree=<hash>` and /work:ship compares it
 # against `review-diff --tree`. If the two ever named different things the review-skip
 # would silently stop working, with nothing red.
 run
@@ -226,10 +226,10 @@ assert_contains "$(cat "$(meta DIR "$out")/full.diff")" "later" "the delta holds
 assert_eq "" "$(sed -n '/^+work$/p' "$(meta DIR "$out")/full.diff")" "the delta excludes the base change"
 
 # --- base: the publish range, committed and uncommitted -----------------------------
-# /ship commits first and then reviews everything it is about to publish, so a hand commit
-# sitting under new edits cannot ride out unreviewed. FROM must be the merge base's tree:
-# /ship matches a /review:polish `converged: from=` (an outstanding run's HEAD^{tree})
-# against it.
+# /work:ship commits first and then reviews everything it is about to publish, so a hand
+# commit sitting under new edits cannot ride out unreviewed. FROM must be the merge base's
+# tree: /work:ship matches a /work:polish `converged: from=` (an outstanding run's
+# HEAD^{tree}) against it.
 case_name="base mode"
 new_repo base-mode
 start_tree=$(git rev-parse 'HEAD^{tree}')
@@ -272,8 +272,8 @@ assert_eq "$(git hash-object -t tree /dev/null)" "$(meta FROM "$out")" "from the
 
 # --- transient: history the net diff cannot show ------------------------------------
 # A file committed and then deleted inside the range is absent from the tree-to-tree diff,
-# yet a push publishes both commits. meta.txt names it, and --transient prints it for /ship,
-# which checks the history on every path before it reviews anything.
+# yet a push publishes both commits. meta.txt names it, and --transient prints it for
+# /work:ship, which checks the history on every path before it reviews anything.
 case_name="transient paths"
 new_repo transient
 git update-ref refs/remotes/origin/main "$(git rev-parse HEAD)"
@@ -519,7 +519,7 @@ assert_contains "$(cat "$(meta DIR "$out")/removed-terms.txt")" "legacywidget  r
 	"the count survives an embedded NUL earlier in the stream"
 
 # --- removed-terms: still-in counts files, case-insensitively, skipping binaries ----
-# `policy/lenses/claims.md` tells reviewers to reproduce this number with
+# `docs/review/lenses/claims.md` tells reviewers to reproduce this number with
 # `git grep -n -i -I -F --no-color -e <term> <TREE> --`, so the flags are a contract.
 case_name="still-in tally"
 new_repo still-in
@@ -549,8 +549,8 @@ assert_contains "$(cat "$(meta DIR "$out")/removed-terms.txt")" "legacywidget  r
 # mtime is not older than the index file's. snapshot_tree copies the index, so the copy
 # must carry the original's mtime; with a fresh one the re-check is retired and a same-size
 # edit made in that second stays invisible to `git add -A`. The snapshot would then be a
-# tree that does not match the working tree — which is what /review:polish records as
-# `converged:` and /ship compares against. Pinning all three timestamps makes it
+# tree that does not match the working tree — which is what /work:polish records as
+# `converged:` and /work:ship compares against. Pinning all three timestamps makes it
 # deterministic.
 case_name="racily-clean index entry"
 new_repo racy
@@ -568,7 +568,7 @@ assert_eq "cccc" "$(git cat-file -p "$(tree_of):f.md" | tr -d '\n')" \
 # --- the temporary index is cleaned up ----------------------------------------------
 # snapshot_tree creates a private `mktemp -d` directory — 0700, since the index it holds is
 # the repo's full path listing — and relies on an EXIT trap to remove it, including on the
-# --tree path that /review:polish and /ship call on every run. A shim intercepts the
+# --tree path that /work:polish and /work:ship call on every run. A shim intercepts the
 # script's one-argument `mktemp -d` and redirects it into a directory we own; TMPDIR would
 # not work, because BSD mktemp ignores it when given no template and the assertion would
 # pass vacuously.
@@ -768,8 +768,8 @@ assert_contains "$out" "FILES: 1 (+1 -0), full.diff 7 lines" "FILES carries both
 assert_contains "$out" "STAT (added removed path):" "the stat header is printed"
 
 # --- unpublished: auto mode reviews everything origin does not hold yet -------------
-# No network needed: a remote ref is just a ref. /commit never pushes, so commits can sit
-# unpublished under the working tree; auto mode must read them with the uncommitted rest,
+# No network needed: a remote ref is just a ref. /work:commit never pushes, so commits can
+# sit unpublished under the working tree; auto mode must read them with the uncommitted rest,
 # from where HEAD meets the publish target, or they reach origin unread.
 case_name="unpublished mode against origin/HEAD"
 new_repo unpub-origin

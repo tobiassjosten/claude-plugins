@@ -7,12 +7,7 @@
     {
       "name": "work",
       "source": "./plugins/work",
-      "description": "Plan and deliver tracked work by one method — week-sized Now/Next/Later projects, issues with Context, Acceptance Criteria and Definition of Done, a gated lifecycle — whatever the project tracks work in"
-    },
-    {
-      "name": "review",
-      "source": "./plugins/review",
-      "description": "Judge a change before it ships: a fanned-out review by parallel area and lens reviewers, a fix-until-clean polish loop, pull request review, and the project's verification set"
+      "description": "Plan, review and deliver work by one method — week-sized Now/Next/Later projects, issues with Context, Acceptance Criteria and Definition of Done, a gated lifecycle, fanned-out review and gated shipping — whatever the project tracks work in"
     }
   ]
 }

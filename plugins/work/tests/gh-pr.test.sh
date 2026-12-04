@@ -1,17 +1,17 @@
 #!/bin/sh
-# Behavioural tests for skills/pr/gh-pr.sh, the resolver /review:pr runs to turn
-# the user's reference into the `gh pr` call that reads the pull request. A
-# wrong turn here reads, or posts to, a different pull request, so every form
-# it accepts is pinned by the exact arguments it hands gh.
+# Behavioural tests for skills/review-pr/gh-pr.sh, the resolver /work:review-pr
+# runs to turn the user's reference into the `gh pr` call that reads the pull
+# request. A wrong turn here reads, or posts to, a different pull request, so
+# every form it accepts is pinned by the exact arguments it hands gh.
 #
-# Run it with `make check`, or directly: sh plugins/review/tests/gh-pr.test.sh
+# Run it with `make check`, or directly: sh plugins/work/tests/gh-pr.test.sh
 #
 # A fake gh on PATH prints its arguments one per line and answers the owner
 # lookup with a fixed login; nothing here reaches GitHub.
 
 set -u
 
-script=$(cd "$(dirname "$0")/../skills/pr" && pwd)/gh-pr.sh
+script=$(cd "$(dirname "$0")/../skills/review-pr" && pwd)/gh-pr.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/gh-pr-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 

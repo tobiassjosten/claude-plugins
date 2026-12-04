@@ -1,9 +1,0 @@
-{
-  "name": "review",
-  "version": "1",
-  "description": "Judge a change before it ships: a fanned-out review by parallel area and lens reviewers, a fix-until-clean polish loop, pull request review, and the project's verification set",
-  "author": {
-    "name": "Tobias Sjösten"
-  },
-  "license": "MIT"
-}

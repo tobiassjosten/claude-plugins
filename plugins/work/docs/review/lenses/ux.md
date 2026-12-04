@@ -14,7 +14,7 @@ Check `meta.txt` for a `NO-CONTENT:` list first: each of those paths has a diff 
    - **Surprise** — does a command do more than its name and help promise (wakes, deletes, costs money), or less?
    - **Actionability** — does every error say what to do next?
    - **Consistency** — do sibling commands report the same kind of event in the same way?
-   - **Accessibility** — does new or changed UI keep keyboard operation, labels and alt text, contrast and screen-reader order intact? (`policy/core.md` files this under `user-impact`, and no other lens covers it.)
+   - **Accessibility** — does new or changed UI keep keyboard operation, labels and alt text, contrast and screen-reader order intact? (`docs/review/core.md` files this under `user-impact`, and no other lens covers it.)
 3. **Check the help and docs** for each touched command against what it actually does in these scenarios.
 
 ## Coverage line

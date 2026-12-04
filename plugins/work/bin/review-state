@@ -1,6 +1,6 @@
 #!/bin/sh
 # Locate, append to and delete the review directory, its ledger and its round records.
-# Shared by /review:change, /review:polish, /ship, /forge, /mill and the review
+# Shared by /work:review, /work:polish, /work:ship, /forge, /mill and the review
 # orchestration in the fanout skill, so every write to that directory goes through
 # one plain command.
 #
@@ -23,7 +23,7 @@
 # checks refuse both and cannot be configured to allow them. A plain `review-state
 # <command>` passes those checks, which is why the skills mutate this directory only
 # through here (and read it with a literal path this script printed), the same way the
-# delivery plugin's task-marker owns task.txt next to it.
+# task-marker command owns task.txt next to it.
 #
 # `record` also appends each record to a log outside the repository that outlives the
 # directory, $REVIEW_ROUNDS_LOG or ~/.claude/review-rounds.log, prefixed with the
@@ -96,13 +96,13 @@ append)
 	entries=$(cat)
 	[ -n "$entries" ] || die "no entries on stdin"
 	# Every line must open as one of the four entry kinds, keyed the way readers match them:
-	# base= ties settled/rejected/decided to a change, and /ship matches converged on
+	# base= ties settled/rejected/decided to a change, and /work:ship matches converged on
 	# tree= and from=. A line that opens any other way would be a ledger entry no reader
 	# can expire, so it is refused rather than stored.
 	# Numbered, so a blank line reports as "<n>:" — unnumbered, the substitution would strip
 	# it to nothing and the batch would pass with it.
 	bad=$(printf '%s\n' "$entries" | grep -Evn '^- ((settled|rejected|decided): base=[^ ]+ |converged: tree=[^ ]+ from=[^ ]+ coverage=(full|delta) )' | head -1)
-	[ -z "$bad" ] || die "not a ledger entry (see the review plugin's fanout skill, § The review ledger), line $bad"
+	[ -z "$bad" ] || die "not a ledger entry (see the work plugin's fanout skill, § The review ledger), line $bad"
 	case $entries in
 	*"$(printf '\r')"*) die "entries must not contain a carriage return" ;;
 	esac
@@ -125,7 +125,7 @@ record)
 	entries=$(cat)
 	[ -n "$entries" ] || die "no records on stdin"
 	bad=$(printf '%s\n' "$entries" | grep -Evn '^- round: base=[0-9a-f]+ tree=[0-9a-f]+ kind=(full|delta) by=/(polish|ship|review) defects=[0-9]+ fix-written=[0-9]+ rejected=[0-9]+ preferences=[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}\)$' | head -1)
-	[ -z "$bad" ] || die "not a round record (see the review plugin's fanout skill, § Round records), line $bad"
+	[ -z "$bad" ] || die "not a round record (see the work plugin's fanout skill, § Round records), line $bad"
 	# The log is keyed by the main checkout's directory name, so a linked worktree's rounds
 	# land under the repository they belong to. A common dir that is not a .git directory
 	# (bare, --separate-git-dir, a submodule) falls back to the work tree's own name.
@@ -149,9 +149,9 @@ record)
 
 clear)
 	[ $# -eq 0 ] || die "clear takes no arguments"
-	# Idempotent, like the delivery plugin's task-marker clear: /ship calls it after
+	# Idempotent, like task-marker clear: /work:ship calls it after
 	# every successful push — from the main checkout, or from inside a linked worktree
-	# after pushing its branch (when /ship integrates a worktree instead, it removes
+	# after pushing its branch (when /work:ship integrates a worktree instead, it removes
 	# this with the tree, unless it keeps the tree) — including for a change that was
 	# never reviewed and so never created the directory. Names the path either way, so
 	# a caller can report where it looked.

@@ -4,7 +4,7 @@
 # throwaway repo under $TMPDIR and asserts on what the script printed, wrote and exited
 # with. Nothing here touches the repo it lives in.
 #
-# Run it with `make check`, or directly: sh plugins/review/tests/review-state.test.sh
+# Run it with `make check`, or directly: sh plugins/work/tests/review-state.test.sh
 #
 # The exit codes are the contract: callers treat dir's and ledger's 1 as "nothing there"
 # (no ledger line in a reviewer prompt, nothing to name in a summary), rounds' 1 as
