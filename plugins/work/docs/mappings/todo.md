@@ -36,7 +36,7 @@ A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-it
 3. **The done-when?** The section's `> Done when:` line. The other `>` lines before its first task are the project's description; `> Start:` and `> Target:` its dates.
 4. **Order and blockers?** Project priority is the order of the sections with the same status, top first — there is no priority field, so `--priority` is unsupported and sections are reordered by hand. Within a project, a task's `[blocked-by: T-2, T-4]` tag, of which the CLI lists only the tasks still in the file; among unblocked tasks, file order is age.
 5. **Ticking a box?** The `- [ ]` lines under a task are its description; `work-item tick` rewrites the line.
-6. **Claiming?** TODO.md has no claim state and no users. The tree's task marker **is** the whole claim: `work-item claim` exits 3 with that `instead`, and the skill binds the marker.
+6. **Claiming?** TODO.md has no claim state and no users. The tree's task marker **is** the whole claim: `work-item claim` and `work-item release` exit 3 with that `instead`: the skill binds the marker to claim, and clears it (or removes the tree) to release.
 
 ## What degrades
 
@@ -47,5 +47,5 @@ A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-it
 | done, canceled | The task's lines are removed, as `/next` has always done; `move` confirms by reading back that it is gone. History is in git. |
 | done, dropped projects | The section is removed — refused while it still holds tasks. |
 | comments | None. The plan lives in the plan file; the outcome in the commit message. `comment` exits 3. |
-| users, `--mine`, `whoami` | None; the markers (`task-marker.sh list`) are the only claims. |
+| users, `--mine`, `whoami` | None; the markers (`task-marker list`) are the only claims. |
 | cross-tree visibility | The file lives on a branch, so a change made in one tree is invisible to the others until integrated — another reason the markers are the claim. |

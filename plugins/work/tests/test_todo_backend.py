@@ -121,6 +121,9 @@ class TodoTest(unittest.TestCase):
             self.assertIn("task marker", body["instead"])
         code, body = cli(self.tree, "claim", "T-1")
         self.assertEqual(code, errors.UNSUPPORTED)
+        code, body = cli(self.tree, "release", "T-1")
+        self.assertEqual(code, errors.UNSUPPORTED)
+        self.assertIn("task-marker clear", body["instead"])
 
     def test_done_removes_the_task_and_unblocks(self):
         code, body = cli(self.tree, "move", "T-1", "done")
@@ -235,6 +238,7 @@ class TodoTest(unittest.TestCase):
         self.assertIn("tick", caps["supported"])
         self.assertIn("comment", caps["unsupported"])
         self.assertIn("in_progress", caps["unsupported_states"])
+        self.assertTrue(caps["in_repository"])
 
 
 if __name__ == "__main__":

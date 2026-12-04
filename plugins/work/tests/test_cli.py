@@ -82,6 +82,25 @@ class CliTest(unittest.TestCase):
             backend.move("W-1", "todo")
         self.assertEqual(raised.exception.code, errors.READ_BACK)
 
+    def test_a_release_that_leaves_the_assignee_is_a_read_back_mismatch(self):
+        from workitem import config
+        from workitem.backends.files import FilesBackend
+        from workitem.errors import ReadBackMismatch
+
+        self.repo.configure("files")
+        cli(self.repo.main, "project", "create", "--name", "P", "--status", "now")
+        cli(self.repo.main, "create", "--title", "x", "--project", "p", "--state", "todo")
+        cli(self.repo.main, "claim", "W-1")
+
+        class Sticky(FilesBackend):
+            def unassign(self, item_id):
+                pass  # an unassign that silently does nothing
+
+        backend = Sticky(config.load(self.repo.main))
+        with self.assertRaises(ReadBackMismatch) as raised:
+            backend.release("W-1")
+        self.assertEqual(raised.exception.code, errors.READ_BACK)
+
 
 if __name__ == "__main__":
     unittest.main()

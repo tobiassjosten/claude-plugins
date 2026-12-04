@@ -67,6 +67,7 @@ def join_log(description, comments):
 
 
 class FilesBackend(Backend):
+    in_repository = True
     name = "files"
     INSTEAD = {}
 
@@ -281,6 +282,11 @@ class FilesBackend(Backend):
     def assign_self(self, item_id):
         path, fields, body = self._find(item_id)
         fields["assignee"] = self.whoami()["name"]
+        self._write(path, fields, body)
+
+    def unassign(self, item_id):
+        path, fields, body = self._find(item_id)
+        fields.pop("assignee", None)
         self._write(path, fields, body)
 
     def add_comment(self, item_id, body, edit=None):

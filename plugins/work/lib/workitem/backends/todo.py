@@ -44,7 +44,9 @@ STATUS_LABEL = {"now": "Now", "next": "Next", "later": "Later"}
 POOL = "## Backlog"
 
 NO_CLAIM = ("TODO.md has no claim state: bind the tree with its task marker "
-            "(task-marker.sh set), which is the whole claim")
+            "(task-marker set), which is the whole claim")
+NO_RELEASE = ("TODO.md has no claim state: the tree's task marker is the whole claim, so "
+              "clear it (task-marker clear), or remove the tree")
 NO_COMMENTS = ("TODO.md has no comments: record the plan in the plan file and "
                "the outcome in the commit message")
 
@@ -253,10 +255,12 @@ class Document:
 
 
 class TodoBackend(Backend):
+    in_repository = True
     name = "todo"
     INSTEAD = {
-        "whoami": "TODO.md has no users; the task markers (task-marker.sh list) are the only claims",
+        "whoami": "TODO.md has no users; the task markers (task-marker list) are the only claims",
         "claim": NO_CLAIM,
+        "release": NO_RELEASE,
         "comment": NO_COMMENTS,
         "project_comment": NO_COMMENTS,
     }

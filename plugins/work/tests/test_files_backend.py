@@ -57,6 +57,32 @@ class FilesTest(unittest.TestCase):
         _, mine = cli(self.tree, "list", "--mine", "--state", "in_progress,in_review")
         self.assertEqual([i["id"] for i in mine], ["W-1"])
 
+    def test_release_unassigns_and_requeues(self):
+        self.create("Add endpoint", "--project", "billing-export", "--state", "todo")
+        cli(self.tree, "claim", "W-1")
+        code, item = cli(self.tree, "release", "W-1")
+        self.assertEqual((code, item["state"]), (0, "todo"), item)
+        _, got = cli(self.tree, "get", "W-1")
+        self.assertIsNone(got.get("assignee"))
+        _, mine = cli(self.tree, "list", "--mine")
+        self.assertEqual(mine, [])
+
+    def test_release_refuses_an_item_that_is_not_your_claim(self):
+        self.create("Add endpoint", "--project", "billing-export", "--state", "todo")
+        code, body = cli(self.tree, "release", "W-1")
+        self.assertEqual(code, errors.USAGE, body)
+        self.assertIn("not claimed", body["message"])
+        cli(self.tree, "claim", "W-1")
+        path = os.path.join(self.tree, "work", "W-1-add-endpoint.md")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("assignee: Tester", "assignee: Someone"))
+        code, body = cli(self.tree, "release", "W-1")
+        self.assertEqual(code, errors.USAGE, body)
+        _, got = cli(self.tree, "get", "W-1")
+        self.assertEqual((got["state"], got["assignee"]), ("in_progress", "Someone"))
+
     def test_comments_and_editing_the_plan(self):
         self.create("Add endpoint", "--project", "billing-export")
         _, c1 = cli(self.tree, "comment", "W-1", stdin="Plan: one")
@@ -169,6 +195,7 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(cli(self.tree, "whoami")[1], {"name": "Tester"})
         _, caps = cli(self.tree, "capabilities")
         self.assertEqual(caps["unsupported"], {})
+        self.assertTrue(caps["in_repository"])
 
 
 if __name__ == "__main__":

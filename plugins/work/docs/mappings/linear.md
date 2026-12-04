@@ -27,7 +27,7 @@ One Linear team's issues and projects, through Linear's GraphQL API with the dev
    - **Within a project:** order comes from blocks relations; `work-item link` adds or removes one. An issue lists only its open blockers, in any team, so one blocked from another team is held too.
    - **Age:** the issue's creation time.
 5. **Ticking a box?** The `- [ ]` lines in the issue's description. `work-item tick` rewrites the description and reads it back.
-6. **Claiming?** `work-item claim` assigns the issue to the key's owner and moves it to the `in_progress` state, then reads it back. An issue with no project is refused before anything changes. The skill then binds the task marker.
+6. **Claiming?** `work-item claim` assigns the issue to the key's owner and moves it to the `in_progress` state, then reads it back. An issue with no project is refused before anything changes. The skill then binds the task marker. `work-item release` undoes a claim: it unassigns the issue and moves it to the `todo` state, reading both back, and refuses before any write an issue that is not in progress or in review, is assigned to someone else, has no project, or whose team lacks the `todo` state.
 
 ## What degrades
 

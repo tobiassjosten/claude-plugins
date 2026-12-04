@@ -79,6 +79,9 @@ def parser():
     claim = sub.add_parser("claim", help="move to in_progress and assign to yourself")
     claim.add_argument("id")
 
+    release = sub.add_parser("release", help="undo a claim: unassign, and move back to todo")
+    release.add_argument("id")
+
     comment = sub.add_parser("comment", help="comment on an item; the body is read from stdin")
     comment.add_argument("id")
     comment.add_argument("--edit", metavar="COMMENT_ID", help="replace this comment instead")
@@ -184,6 +187,8 @@ def run(args):
         return backend.move(args.id, args.state)
     if v == "claim":
         return backend.claim(args.id)
+    if v == "release":
+        return backend.release(args.id)
     if v == "comment":
         return backend.add_comment(args.id, _stdin(), edit=args.edit).to_dict()
     if v == "link":

@@ -124,6 +124,31 @@ class ItemsTest(LinearCase):
         self.assertEqual([i["id"] for i in mine], ["ENG-1"])
         self.assertEqual(self.ok("whoami"), {"id": "user-1", "name": "tess", "full_name": "Tess Ter"})
 
+    def test_release_unassigns_and_requeues(self):
+        self.fake.add_issue("Add endpoint", project=self.billing)
+        self.ok("claim", "ENG-1")
+        item = self.ok("release", "ENG-1")
+        self.assertEqual(item["state"], "todo")
+        issue = self.fake.issue("ENG-1")
+        self.assertEqual((issue["assigneeId"], issue["stateId"]), (None, self.fake.state("Todo")["id"]))
+
+    def test_a_release_the_move_would_refuse_writes_nothing(self):
+        # A claimed issue whose project was removed in Linear's own UI: the
+        # move back to todo needs a project, so the assignee must stay too.
+        self.fake.add_issue("Add endpoint", project=self.billing)
+        self.ok("claim", "ENG-1")
+        self.fake.issue("ENG-1")["projectId"] = None
+        self.assertEqual(self.run_cli("release", "ENG-1")[0], errors.USAGE)
+        issue = self.fake.issue("ENG-1")
+        self.assertEqual((issue["assigneeId"], issue["stateId"]), ("user-1", self.fake.state("In Progress")["id"]))
+
+    def test_a_release_the_team_cannot_take_writes_nothing(self):
+        self.fake.add_issue("Add endpoint", project=self.billing)
+        self.ok("claim", "ENG-1")
+        self.bind(states=dict(STATES, todo="Ready"))
+        self.assertEqual(self.run_cli("release", "ENG-1")[0], errors.USAGE)
+        self.assertEqual(self.fake.issue("ENG-1")["assigneeId"], "user-1")
+
     def test_a_move_that_does_not_take_is_a_read_back_mismatch(self):
         self.fake.add_issue("Add endpoint", project=self.billing)
         self.fake.ignore_state_changes = True
@@ -529,6 +554,7 @@ class LocalTest(LinearCase):
     def test_capabilities_and_id_shape_are_local(self):
         caps = self.ok("capabilities")
         self.assertEqual(caps["unsupported"], {})
+        self.assertFalse(caps["in_repository"])
         # Every flag a note names is one the project verbs take.
         flags = set(re.findall(r"--[a-z-]+", " ".join(caps["notes"])))
         self.assertEqual(flags, {"--description-stdin"})

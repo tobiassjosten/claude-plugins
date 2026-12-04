@@ -50,7 +50,7 @@ Item files are named `<id>-<slug>.md`; the id is `<prefix>-<n>` (`files.prefix`,
 3. **The done-when?** The project's `done_when` field; its body is the shared context.
 4. **Order and blockers?** The project's `priority` (1 first; unprioritised last). An item's `blocked_by` list; the CLI lists only the blockers not done or canceled. Age is `created`.
 5. **Ticking a box?** The `- [ ]` lines in the item's body; `work-item tick` rewrites the file.
-6. **Claiming?** `work-item claim` sets `state: in_progress` and `assignee` (git `user.name`), then the skill binds the task marker.
+6. **Claiming?** `work-item claim` sets `state: in_progress` and `assignee` (git `user.name`), then the skill binds the task marker. `work-item release` undoes it: it removes `assignee` and sets `state: todo` — refusing an item that is not in progress or in review, or is assigned to someone else — and reads both back. A claim made in a tree is on that tree's branch, so `/work:abandon` leaves the main checkout's copy alone.
 
 ## What degrades
 

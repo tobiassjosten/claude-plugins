@@ -5,16 +5,16 @@ stays as the default here, which raises Unsupported with the `instead` text from
 INSTEAD — what the method does in its place on that tracker — so a skill can
 handle the gap explicitly. `capabilities()` reports both sides.
 
-Composite verbs (`claim`, `tick`, the read-back in `move`) are built here from
-the primitives, so every backend gets the same semantics.
+Composite verbs (`claim`, `release`, `tick`, the read-back in `move`) are built
+here from the primitives, so every backend gets the same semantics.
 """
 
 from .. import checklist
 from ..errors import NotFound, ReadBackMismatch, Unsupported, Usage
-from ..model import ITEM_STATES, PROJECT_STATES
+from ..model import ITEM_STATES, NEEDS_PROJECT, PROJECT_STATES
 
 VERBS = (
-    "whoami", "list", "get", "create", "edit", "move", "claim", "comment",
+    "whoami", "list", "get", "create", "edit", "move", "claim", "release", "comment",
     "link", "tick", "project_list", "project_get", "project_create",
     "project_edit", "project_move", "project_comment",
 )
@@ -28,6 +28,9 @@ class Backend:
     name = "base"
     # verb -> what to do instead, for the verbs this backend does not support.
     INSTEAD = {}
+    # Whether the items live in the repository's own files: a claim made in a
+    # tree is then on that tree's branch, and a write is an uncommitted change.
+    in_repository = False
     # Seconds a blocking network operation may take, for a backend that talks
     # to a tracker; the file backends ignore it.
     timeout = None
@@ -49,6 +52,7 @@ class Backend:
     def capabilities(self):
         return {
             "backend": self.name,
+            "in_repository": self.in_repository,
             "supported": [v for v in VERBS if v not in self.INSTEAD],
             "unsupported": {v: self.INSTEAD[v] for v in VERBS if v in self.INSTEAD},
         }
@@ -78,6 +82,9 @@ class Backend:
 
     def assign_self(self, item_id):
         self.unsupported("claim")
+
+    def unassign(self, item_id):
+        self.unsupported("release")
 
     def add_comment(self, item_id, body, edit=None):
         self.unsupported("comment")
@@ -132,6 +139,27 @@ class Backend:
         """Move to in_progress and assign to self: how this tracker records a claim."""
         self.assign_self(item_id)
         return self.move(item_id, "in_progress")
+
+    def release(self, item_id):
+        """Undo a claim: unassign, then back to todo, the state the queue
+        selects from, reading both back. Refuses, before writing anything, an
+        item that is not claimed — not in_progress or in_review, or assigned to
+        someone else — and one the move back to todo would refuse, so a refusal
+        never leaves an item half released."""
+        if "release" in self.INSTEAD:
+            self.unsupported("release")
+        item = self.get_item(item_id)
+        if item.state not in ("in_progress", "in_review"):
+            raise Usage(f"{item_id} is {item.state}, not claimed: nothing to release")
+        if item.assignee and item.assignee != self.whoami()["name"]:
+            raise Usage(f"{item_id} is assigned to {item.assignee}, not to you: leave it to them")
+        if "todo" in NEEDS_PROJECT and not item.project:
+            raise Usage("a queued item belongs to a project; set its project first")
+        self.unassign(item_id)
+        out = self.move(item_id, "todo")
+        if self.get_item(item_id).assignee:
+            raise ReadBackMismatch(f"{item_id} is still assigned after release")
+        return out
 
     def tick(self, item_id, selector, checked=True):
         item = self.get_item(item_id)

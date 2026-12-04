@@ -498,6 +498,15 @@ mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
     def assign_self(self, item_id):
         self._update(item_id, {"assigneeId": self._me()["id"]})
 
+    def release(self, item_id):
+        """Refuse a state the team lacks before any write, as claim does; the
+        base class refuses the rest."""
+        self._state_id("todo")
+        return super().release(item_id)
+
+    def unassign(self, item_id):
+        self._update(item_id, {"assigneeId": None})
+
     def add_comment(self, item_id, body, edit=None):
         if not body.strip():
             raise Usage("an empty comment")
