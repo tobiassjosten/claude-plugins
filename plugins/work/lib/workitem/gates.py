@@ -216,7 +216,7 @@ def _missing_steps(text, needs_claim, backend):
     if needs_claim and not CLAIM_RE.search(text):
         out.append("the claim (`work-item claim <id>`)")
     if not BIND_RE.search(text):
-        out.append(f"the bind (`task-marker.sh set --source {backend} --id <id> --title <title>`)")
+        out.append(f"the bind (`task-marker set --source {backend} --id <id> --title <title>`)")
     return out
 
 

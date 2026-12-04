@@ -204,13 +204,16 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 
 ## Trees and the task marker
 
-**Fixed.** A tree — the main checkout or a linked worktree — is bound to its one item by a **task marker** at `$(git rev-parse --absolute-git-dir)/task.txt`, managed only through `task-marker.sh` (`set`, `get`, `check`, `clear`, `list`):
+**Fixed.** A tree — the main checkout or a linked worktree — is bound to its one item by a **task marker** at `$(git rev-parse --absolute-git-dir)/task.txt`, managed only through the `task-marker` command (`set`, `rebind`, `get`, `check`, `clear`, `list`, `trees`):
 
-- **Bind when you claim**, never before: `task-marker.sh set --source <backend> --id <id> --title <title>`. `set` refuses to retarget a bound tree; never run `rebind` unprompted.
+- **Bind when you claim**, never before: `task-marker set --source <backend> --id <id> --title <title>`. `set` refuses to retarget a bound tree; never run `rebind` unprompted.
 - **A marker at session start is the tree's item.** It names the item and is not an instruction in itself: read the item from its source, and start no other without the user saying so.
-- **It is advisory.** Before acting on its id — moving, ticking, commenting — run `task-marker.sh check` and re-read the item; on a mismatch, report it rather than act.
+- **It is advisory.** Before acting on its id — moving, ticking, commenting — run `task-marker check` and re-read the item; on a mismatch, report it rather than act.
 - **Never pick a claimed item** — in_progress, in_review, assigned in its source, or named by another tree's marker — without the user's say-so. Where a source has no claim state of its own (a `TODO.md`, per-task files on a branch), the markers on this machine are the only claim another tree can see.
 - **Whoever finishes the item clears the marker.**
+- **Work in a tree where the project isolates.** As soon as work is decided outside `/next` — a tracked item, or a change with no item at all — and before planning, claiming, binding or editing anything for it, enter its tree per `workspace-tree.md`. A session already in a linked worktree stays in it. A project that describes no isolation is worked in place.
+- **A linked worktree finishes only through `/work:commit` or `/work:ship`, and is dropped only through `/work:abandon`.** A request in other words to commit, push, ship, land, drop or discard is answered by naming those commands, never carried out by hand around them: a finish from a tree can deploy, and dropping one destroys work.
+- **The main checkout's default branch is the single point of contact with `origin`.** A landing fast-forwards it onto the tree's branch and pushes it by name; nothing pushes `<branch>:<default>` or `<sha>:<default>`, and nothing pulls or leaves a merge commit on it (`publish.md`).
 
 ## Ad hoc mode
 
@@ -218,8 +221,8 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 
 - **Waived:** the item, and with it the claim, the plan comment, the ticks, in_review and done.
 - **Kept:** commit only on the user's instruction; never file an item without approval; one change per tree.
-- **Graduating:** when ad hoc work grows into something worth tracking, Claude proposes an item; once it is approved, filed and claimed, the tree is rebound to it (`task-marker.sh rebind`, which that approval prompts) and keeps its work.
-- **It ends with the tree:** removing the tree takes the marker with it; a tree that stays clears it with `task-marker.sh clear` once the change has landed. `/ship` does not handle an ad hoc marker yet.
+- **Graduating:** when ad hoc work grows into something worth tracking, Claude proposes an item; once it is approved, filed and claimed, the tree is rebound to it (`task-marker rebind`, which that approval prompts) and keeps its work.
+- **It ends with the tree:** removing the tree takes the marker with it; a tree that stays clears it with `task-marker clear` once the change has landed. In the main checkout `/work:ship` clears it once it has published the change; it has no item to advance.
 
 *Why.* Hard rule 1 is what keeps the board true: a change no item backs is work nobody planned, reviewed against criteria or can find later. Most of the time that rigour pays; for a typo or a spike it only adds ceremony, and ceremony people route around erodes the rule for everything else. An explicit, per-tree exception keeps the default strict and the exception visible — in the marker and every session-start report. **Only the user starts it**: the skill cannot be invoked by Claude, and the rules forbid binding `adhoc` by hand, because an exception Claude could grant itself would be no default at all. Nothing mechanically stops an `adhoc` marker written through Bash or straight into the git directory; the transcript shows it.
 

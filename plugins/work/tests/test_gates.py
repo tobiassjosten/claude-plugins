@@ -152,7 +152,7 @@ class EditGateTest(unittest.TestCase):
         self.assertEqual(run_gate("edit_gate.py", '{"tool_input": {"file_path": 3}}'), (0, None))
 
 
-CLAIM = "1. `work-item claim {id}`, then `task-marker.sh set --source files --id {id} --title X`."
+CLAIM = "1. `work-item claim {id}`, then `task-marker set --source files --id {id} --title X`."
 BIND = "1. `sh ~/.claude/skills/task-marker.sh set --source todo --id {id} --title X`."
 
 
@@ -361,7 +361,7 @@ class PlanGateTest(unittest.TestCase):
     def test_a_linear_team_key_or_the_bound_key_narrows_sections(self):
         headings = "## UTF-8 handling\n\nx\n\n## SHA-256 sums\n\ny\n"
         self.linear("ENG")
-        steps = "\n1. `work-item claim ENG-1`, then `task-marker.sh set --source linear --id ENG-1`.\n"
+        steps = "\n1. `work-item claim ENG-1`, then `task-marker set --source linear --id ENG-1`.\n"
         self.assertIsNone(self.plan(headings + steps))
         self.linear("Engineering")  # a team by name: the bound item's key instead
         self.repo.mark(self.repo.main, "ENG-5", "Bound")
@@ -385,7 +385,7 @@ class PlanGateTest(unittest.TestCase):
 
     def test_jira_sections_follow_the_project_key(self):
         self.tracker("jira", {"site": "x.atlassian.net", "project_key": "WEB"})
-        steps = "\n\n1. `work-item claim WEB-1`, then `task-marker.sh set --source jira --id WEB-1`."
+        steps = "\n\n1. `work-item claim WEB-1`, then `task-marker set --source jira --id WEB-1`."
         self.assertIsNone(self.plan("## UTF-8 handling\n\nx\n\n### SHA-256 sums\n\ny" + steps))
 
     def test_script_denies_and_fails_open(self):

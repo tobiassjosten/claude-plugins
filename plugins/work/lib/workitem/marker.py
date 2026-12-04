@@ -2,7 +2,7 @@
 to ad hoc mode.
 
 A marker sits at `$(git rev-parse --absolute-git-dir)/task.txt` as `KEY: value`
-lines (SOURCE, ID, TITLE, BRANCH, …), written only by task-marker.sh. This module
+lines (SOURCE, ID, TITLE, BRANCH, …), written only by task-marker. This module
 only reads them: this tree's, and every tree's of the repository, because the
 markers are the only claim on this machine that sources without a claim state
 (TODO.md, per-task files) have.
