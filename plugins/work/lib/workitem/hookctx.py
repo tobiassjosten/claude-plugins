@@ -3,13 +3,18 @@
 Kept here, importable and pure apart from its reads, so the hook scripts stay
 thin and every state is testable. Three states at session start:
 
-- no config: a setup brief, carrying the signals already detected, so the
-  session works the binding out from what the project documents and asks the
-  user only for the rest;
+- no config: one line saying the method is off here, with any tracker
+  signals the repository shows and where the setup procedure is, plus this
+  tree's marker if it has one — the plugin may be enabled for its review and
+  shipping commands alone, so an unbound project is not nagged to bind;
 - invalid config: the errors, loudly — the board cannot be trusted until fixed;
 - valid config: the always-on rules, this tree's marker, the in-flight items,
   and a notice whenever the board could not be read, because an unreadable
   board looks exactly like an empty one.
+
+In every state a main checkout also lists the task trees under
+.claude/worktrees/ still holding work, so a clean main checkout does not read as
+nothing to ship.
 
 Tracker text is folded to one printable line before it is injected: a title is
 free text from whoever filed the item, and a newline in it could forge lines
@@ -19,6 +24,7 @@ shaped like this hook's own directives (ported from Lumus's inflight_tasks.py).
 import json
 import os
 import re
+import subprocess
 import threading
 
 from . import config as configmod
@@ -93,18 +99,70 @@ def signals(tree):
     return found
 
 
-def setup_brief(tree):
+def setup_hint(tree):
+    """One line for a project with no binding: the method is off here, the
+    commands that need none still work, and setting one up waits for the
+    user to ask."""
     found = signals(tree)
-    seen = "; ".join(found) if found else "none — nothing in the repository names a tracker"
-    return f"""The work plugin is enabled in this project, but the project has no {configmod.PATH} yet, so the work method cannot run. Set it up first, before other work, unless the user asks to postpone it:
+    seen = f" Tracker signals in the repository: {'; '.join(found)}." if found else ""
+    return (f"This project has no work-item binding ({configmod.PATH}), so the work method is off "
+            f"here; /work:review, /work:polish, /work:commit and /work:ship work regardless.{seen} "
+            f"Set one up only when the user asks, by {ROOT}/docs/setup.md.")
 
-1. Work out the binding from what the project already documents — README.md, CLAUDE.md, AGENTS.md, docs/ — and from the repository. Signals found at session start: {seen}.
-2. Decide: the backend (one of {", ".join(configmod.BACKENDS)}); its coordinates (Linear: team; Jira: site and project key; todo: the file; files: the directory); for linear or jira, the tracker's names for every method state (items: backlog, todo, in_progress, in_review, done, canceled; projects: later, next, now, done, dropped); the time box in days (default 7); and where the project's verification set is defined.
-3. Ask the user, in one AskUserQuestion, only for what the documentation and repository leave open. Never guess a tracker's state names.
-4. Write {configmod.PATH} (schema: {ROOT}/schema/work-item-source.schema.json; the backend's mapping: {ROOT}/docs/mappings/), then run `work-item config validate` and fix what it reports. The file is committed, so every worktree shares it; credentials never go in it.
-5. If the project's CLAUDE.md states the method's rules itself (task workflow, issue template, hard rules), tell the user: they would apply twice, and moving onto the plugin includes removing them.
 
-Mention once that setup is pending if the user's request is unrelated; do not run any work-item verb other than config until the file exists."""
+def unbound_marker(tree):
+    """This tree's task marker where there is no binding to read its item
+    through: named, so the session knows the tree is not free."""
+    git_dir = gitutil.git_dir(tree)
+    fields = marker.in_git_dir(git_dir) if git_dir else {}
+    if fields is None:
+        return (f"This tree's task marker ({os.path.join(git_dir, 'task.txt')}) could not be read; "
+                "check it with `task-marker get` before starting anything.")
+    if not fields:
+        return ""
+    if marker.is_adhoc(fields):
+        return adhoc_notice(fields)
+    named = ", ".join(f"{key} {one_line(fields[key])}" for key in ("SOURCE", "ID", "BRANCH") if fields.get(key))
+    return (f"This tree is bound to a work item by its task marker ({named}); its title is left out "
+            "because it is tracker text. Read the item in its source before acting on it.")
+
+
+# Seconds the listing of task trees may take. session_start runs it alongside
+# the board read, so the two budgets overlap rather than add up.
+TREES_TIMEOUT = 5
+
+
+def waiting_trees(tree):
+    """In a main checkout, the task trees under .claude/worktrees/ still
+    holding work, from `task-marker trees`: a clean main checkout must not read
+    as nothing to ship. Empty in a linked worktree, or when the listing
+    fails."""
+    git_dir = gitutil.git_dir(tree)
+    if not git_dir or git_dir != gitutil.common_dir(tree):
+        return ""
+    try:
+        run = subprocess.run([os.path.join(ROOT, "bin", "task-marker"), "trees"], cwd=tree,
+                             capture_output=True, text=True, timeout=TREES_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    lines = []
+    for row in run.stdout.splitlines() if run.returncode == 0 else ():
+        fields = row.split("\t")
+        if len(fields) < 6:
+            continue
+        held, path, branch, uncommitted, unpublished, item = fields[:6]
+        counts = [f"{uncommitted} uncommitted"] if uncommitted.isdigit() and int(uncommitted) else []
+        if unpublished.isdigit() and int(unpublished):
+            counts.append(f"{unpublished} unpublished")
+        if not counts:
+            continue
+        name = one_line(item) or os.path.basename(path)
+        note = ", held by a running session or a lock: finish it from there" if held == "held" else ""
+        lines.append(f"- {name} ({one_line(branch) or 'detached'}): {', '.join(counts)}{note}")
+    if not lines:
+        return ""
+    return ("Task trees of this repository (under .claude/worktrees/) hold work not yet shipped; "
+            "finish a free one with /work:ship <id> or /work:polish <id> from here.\n" + "\n".join(lines))
 
 
 # -- configured ----------------------------------------------------------------
@@ -122,9 +180,10 @@ UNKNOWN = "Treat the board as unknown, not as empty."
 # Seconds a tracker may take per socket operation at session start, for
 # backends that make requests.
 REQUEST_TIMEOUT = 5
-# Seconds the board reads may take in all, well inside the hook's 15 s: a
-# socket timeout bounds neither DNS nor a request's sum of reads, and a hook
-# killed at its limit prints nothing — not even the rules.
+# Seconds the board reads may take in all, well inside the hook's 15 s even
+# with the tree listing (TREES_TIMEOUT), which runs alongside: a socket timeout
+# bounds neither DNS nor a request's sum of reads, and a hook killed at its
+# limit prints nothing — not even the rules.
 BOARD_DEADLINE = 10
 
 
@@ -156,7 +215,7 @@ def adhoc_notice(fields):
             "Everything else holds: commit only when the user says so, never file an item without "
             "approval, and nothing but this change in this tree. If the work grows into something "
             "worth tracking, propose an item; once it is approved, filed and claimed, rebind the tree "
-            "to it with `task-marker.sh rebind`, which the user's approval of the item prompts.")
+            "to it with `task-marker rebind`, which the user's approval of the item prompts.")
 
 
 def status(cfg, tree):
@@ -168,7 +227,7 @@ def status(cfg, tree):
         # Never let an unreadable marker read as an unbound tree.
         out.append(f"This tree's task marker ({os.path.join(git_dir, 'task.txt')}) could not be "
                    "read, so which item it is bound to is unknown. Check it with "
-                   "`task-marker.sh get` before planning or starting anything.")
+                   "`task-marker get` before planning or starting anything.")
         mine = {}
     adhoc = marker.is_adhoc(mine)
     claimed = "" if adhoc else one_line(mine.get("ID", ""))
@@ -246,7 +305,7 @@ def _board(cfg, backend, claimed, unknown, adhoc):
         out.append("In flight and assigned to you, not claimed by this tree (titles quoted from the "
                    "source):\n" + _listing(others) +
                    "Another tree may be working one — that is normal — but this hook reads only this "
-                   "tree's marker, so one may equally be claimed by nobody. Check `task-marker.sh list` "
+                   "tree's marker, so one may equally be claimed by nobody. Check `task-marker list` "
                    "before assuming it is handled.")
     elif adhoc or unknown:
         pass
@@ -259,14 +318,22 @@ def _board(cfg, backend, claimed, unknown, adhoc):
 
 def session_start(payload):
     tree = session_tree(payload)
+    listing = []
+    lister = threading.Thread(target=lambda: listing.append(waiting_trees(tree)), daemon=True)
+    lister.start()
     if not configmod.exists(tree):
-        return setup_brief(tree)
-    try:
-        cfg = configmod.load(tree)
-    except ValueError as e:
-        return (f"The work plugin's {configmod.PATH} is invalid: {one_line(e)}. The board cannot be "
-                "read until it is fixed; fix it first and confirm with `work-item config validate`.")
-    return rules(cfg) + "\n## Now\n\n" + status(cfg, tree)
+        parts = [setup_hint(tree), unbound_marker(tree)]
+    else:
+        try:
+            cfg = configmod.load(tree)
+        except ValueError as e:
+            parts = [f"The work plugin's {configmod.PATH} is invalid: {one_line(e)}. The board cannot be "
+                     "read until it is fixed; fix it first and confirm with `work-item config validate`."]
+        else:
+            parts = [rules(cfg) + "\n## Now\n\n" + status(cfg, tree)]
+    lister.join(TREES_TIMEOUT)
+    parts.extend(listing)
+    return "\n\n".join(part for part in parts if part)
 
 
 def subagent_start(payload):
@@ -276,6 +343,37 @@ def subagent_start(payload):
     except (FileNotFoundError, ValueError):
         return ""
     return rules(cfg)
+
+
+# Where a status line finds `work-status`: Claude Code gives the status line
+# command neither CLAUDE_PLUGIN_ROOT nor, as documented, the plugin's bin/ on
+# PATH, and an installed plugin's directory changes with every version.
+BIN_POINTER = os.path.join(os.path.expanduser("~"), ".claude", "work-plugin-bin")
+
+
+def record_bin(pointer=None):
+    """Keep the pointer file naming this plugin's bin/, rewritten only when it
+    names another (a new version, or a --plugin-dir checkout), and atomically,
+    since a status line may read it mid-write. Fails open: a status line that
+    cannot find the command shows no work segment, nothing worse."""
+    pointer = pointer or os.environ.get("WORK_PLUGIN_BIN_POINTER") or BIN_POINTER
+    want = os.path.join(ROOT, "bin") + "\n"
+    try:
+        with open(pointer, encoding="utf-8") as f:
+            if f.read() == want:
+                return
+    except OSError:
+        pass
+    tmp = f"{pointer}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(want)
+        os.replace(tmp, pointer)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def emit(event, text):

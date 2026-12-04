@@ -6,6 +6,7 @@ only git draws that line (`--absolute-git-dir` vs `--git-common-dir`). Modelled
 on Lumus's .claude/hooks/testsupport.py.
 """
 
+import atexit
 import json
 import os
 import shutil
@@ -31,9 +32,16 @@ GIT_ENV = {
 }
 
 
+# The SessionStart hook records the plugin's bin/ for status lines; under test
+# it writes here, never to the user's ~/.claude.
+BIN_POINTER = os.path.join(tempfile.mkdtemp(prefix="work-tests-"), "work-plugin-bin")
+atexit.register(shutil.rmtree, os.path.dirname(BIN_POINTER), True)
+
+
 def env(**extra):
     out = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     out.update(GIT_ENV)
+    out["WORK_PLUGIN_BIN_POINTER"] = BIN_POINTER
     out.update(extra)
     return out
 
@@ -82,7 +90,7 @@ class Repo:
             return f.read()
 
     def mark(self, tree, item_id, title="", source="todo"):
-        """Write a task marker the way task-marker.sh does."""
+        """Write a task marker the way task-marker does."""
         gd = git(tree, "rev-parse", "--path-format=absolute", "--absolute-git-dir")
         with open(os.path.join(gd, "task.txt"), "w", encoding="utf-8") as f:
             f.write(f"SOURCE: {source}\nID: {item_id}\nTITLE: {title}\nBRANCH: x\n")
