@@ -225,6 +225,36 @@ assert_contains "$out" "MODE: delta" "reports delta mode"
 assert_contains "$(cat "$(meta DIR "$out")/full.diff")" "later" "the delta holds only the later change"
 assert_eq "" "$(sed -n '/^+work$/p' "$(meta DIR "$out")/full.diff")" "the delta excludes the base change"
 
+# --- mid-rebase: a conflict's markers are the base of its resolution's delta --------
+# rebase.md reviews a conflict resolution as `--since` the snapshot taken at the
+# conflict stop, before any file is edited: a detached HEAD, an unmerged index and
+# markers in the worktree. The delta must run there and show markers -> resolution.
+case_name="mid-rebase"
+new_repo rebase
+echo 'v=3' >seq.md
+git add seq.md && git commit -qm three
+git checkout -qb mine
+echo 'v=4 mine' >seq.md
+git commit -qam mine
+git checkout -q main
+echo 'v=4 theirs' >seq.md
+git commit -qam theirs
+git checkout -q mine
+git rebase main >/dev/null 2>&1
+assert_eq "UU seq.md" "$(git status --porcelain)" "the rebase stops on the conflict"
+t=$(tree_of)
+assert_eq "40" "$(printf '%s' "$t" | wc -c | tr -d ' ')" "--tree prints a tree hash on an unmerged index"
+echo 'v=5' >seq.md
+git add seq.md
+run --since "$t"
+assert_eq "0" "$run_status" "a delta run mid-rebase exits 0"
+assert_contains "$out" "MODE: delta" "reports delta mode"
+d=$(meta DIR "$out")
+assert_contains "$(cat "$d/full.diff")" "-v=4 theirs" "the delta shows upstream's side"
+assert_contains "$(cat "$d/full.diff")" "-v=4 mine" "and this change's side"
+assert_contains "$(cat "$d/full.diff")" "+v=5" "and the resolution"
+git rebase --abort
+
 # --- base: the publish range, committed and uncommitted -----------------------------
 # /work:ship commits first and then reviews everything it is about to publish, so a hand
 # commit sitting under new edits cannot ride out unreviewed. FROM must be the merge base's
