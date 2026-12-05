@@ -12,7 +12,7 @@ PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Where the dotfiles kept the skills and agents this plugin now carries. Other
 # ~/.claude paths (the user's settings, the shared rounds log) are deliberate.
 HOME_CLAUDE = re.compile(r"(~|\$HOME|\$\{HOME\})/\.claude/(skills|agents)/")
-BIN = ("review-diff", "review-state", "task-marker", "push-runs", "work-item", "work-status", "rebase-onto")
+BIN = ("review-diff", "review-state", "task-marker", "push-runs", "work-item", "work-status", "rebase-onto", "undeclared-ignored")
 # The commands that were `.sh` scripts in the dotfiles layout.
 OLD_SH = ("review-diff", "review-state", "task-marker", "push-runs")
 # The skill names a round record may carry: review-state record refuses any

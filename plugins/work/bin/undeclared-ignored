@@ -1,0 +1,83 @@
+#!/bin/sh
+# List a tree's gitignored entries that removing it would delete and that
+# nothing declares disposable: what /work:ship asks about before it removes a
+# tree after an integration (docs/publish.md § Integrate from a linked worktree,
+# step 5).
+#
+# Usage: undeclared-ignored <default>
+#
+# Run it in the tree, once its branch is committed and the tree clean, so that
+# every untracked file is an ignored one. It prints one entry per line, an
+# ignored directory as one entry with a trailing slash, and nothing when there
+# is nothing to ask about. Disposable, and so never printed:
+#
+# - the caches a run regenerates, and the .DS_Store files Finder writes, built
+#   in here: nothing anyone edits by hand;
+# - what the project lists in .claude/workspace/disposable, read as committed on
+#   origin/<default> and never from the tree, so a branch cannot widen it
+#   (docs/workspace-hooks.md § disposable);
+# - a symlink git lists on its own: removing it deletes the link, never what
+#   it points to.
+#
+# The patterns go to git through a temporary file, never a pipe. git reads an
+# exclude file by its size, and a pipe's size is only what the writer has
+# written so far, often nothing: a list piped into --exclude-from=/dev/stdin
+# from a slower writer such as `git show` was dropped without a word.
+#
+# Exit status: 0 the list was printed (possibly empty); 1 not a work tree, or
+# no origin/<default>; 2 bad usage; 3 git could not list the files. Only 0 is
+# an answer: an empty list on any other status must never read as "nothing to
+# ask about".
+#
+# Names print as written, non-ASCII letters included (core.quotePath off); git
+# still quotes one holding a double quote, a backslash or a control character.
+set -eu
+
+die() { printf 'undeclared-ignored: %s\n' "$1" >&2; exit "${2:-2}"; }
+
+case ${1:-} in
+-h | --help)
+	echo "usage: undeclared-ignored <default>"
+	exit 0
+	;;
+esac
+[ $# -eq 1 ] && [ -n "$1" ] || die "takes exactly one argument, the default branch's name"
+default=$1
+
+git rev-parse --show-toplevel >/dev/null 2>&1 || die "not a git repository with a work tree" 1
+git rev-parse -q --verify "refs/remotes/origin/$default" >/dev/null ||
+	die "no origin/$default; fetch first" 1
+
+# The full ref, here and below: a short origin/<default> resolves to a local
+# branch or tag of that name first, which could widen the list unseen.
+ref=refs/remotes/origin/$default
+patterns=$(mktemp "${TMPDIR:-/tmp}/undeclared-ignored.XXXXXX")
+listing=$(mktemp "${TMPDIR:-/tmp}/undeclared-ignored.XXXXXX")
+trap 'rm -f "$patterns" "$listing"' EXIT
+cat >"$patterns" <<'EOF'
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+EOF
+if git cat-file -e "$ref:.claude/workspace/disposable" 2>/dev/null; then
+	git show "$ref:.claude/workspace/disposable" >>"$patterns"
+	# A list whose last line has no newline would run into nothing here, but keep
+	# the file well-formed for any pattern appended after it.
+	echo >>"$patterns"
+fi
+
+# Paths are relative to the work tree's root, as /work:ship asks about them.
+cd "$(git rev-parse --show-toplevel)"
+# Into a file, not a pipe: a pipeline's status is its last command's, so a
+# failing git would read as an empty list.
+git -c core.quotePath=false ls-files --others --directory --no-empty-directory \
+	--exclude-from="$patterns" >"$listing" || die "git could not list the ignored files" 3
+while IFS= read -r entry; do
+	case $entry in
+	*/) ;;
+	*) [ -L "$entry" ] && continue ;;
+	esac
+	printf '%s\n' "$entry"
+done <"$listing"
