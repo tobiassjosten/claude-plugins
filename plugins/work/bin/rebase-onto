@@ -1,0 +1,31 @@
+#!/bin/sh
+# Rebase the current branch onto one of origin's refs, and nothing else.
+#
+# Usage: rebase-onto origin/<branch>
+#
+# /work:ship rebases while it reads text other people wrote: conflicting hunks
+# and upstream commit messages (docs/rebase.md). A permission rule for
+# `git rebase origin/*` would match any options appended after the ref, such as
+# `--exec <command>` or `-X theirs`, so ship is granted this command instead. It
+# takes exactly one argument, a ref under origin/ that git's own rules accept,
+# and runs exactly `git -c rerere.enabled=false rebase <ref>`: rerere off, so a
+# resolution recorded earlier is never replayed unread.
+#
+# Exit status: git's own once the rebase runs (non-zero when it stops on a
+# conflict); 2 bad usage, without running anything.
+set -eu
+
+die() { printf 'rebase-onto: %s\n' "$1" >&2; exit 2; }
+
+[ $# -eq 1 ] || die "takes exactly one argument, origin/<branch>"
+case $1 in
+-h | --help)
+	echo "usage: rebase-onto origin/<branch>"
+	exit 0
+	;;
+origin/?*) ;;
+*) die "not a ref under origin/: $1" ;;
+esac
+git check-ref-format "refs/remotes/$1" || die "not a ref name: $1"
+
+exec git -c rerere.enabled=false rebase "$1"
