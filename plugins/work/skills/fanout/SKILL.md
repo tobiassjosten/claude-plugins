@@ -12,7 +12,7 @@ Why fan out: one reviewer over a large diff covers a random fraction of it, so r
 Two modes:
 
 - **full** — review the whole change under review. Used by `/work:review`, each `/work:polish` round, and `/work:ship`.
-- **delta** — review only a round of fixes, against the snapshot taken before they were applied. Used by `/work:polish` and `/work:review` after fixing.
+- **delta** — review only a round of fixes, against the snapshot taken before they were applied. Used by `/work:polish` and `/work:review` after fixing, and by `/work:ship` (through `docs/rebase.md`) to review a rebase conflict's resolution — whose base holds both sides between conflict markers — or a sequence step it re-applied after the rebase dropped it.
 
 ## 1. Prepare
 

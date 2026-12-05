@@ -22,13 +22,13 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:review-pr <ref>` | Review a GitHub pull request — `123`, `repo#123`, `owner/repo#123` or a URL — and optionally post the findings to it as a comment review (never an approval). |
 | `/work:verify` | Run the project's verification set (its stated checks, else its toolchain's standard ones) and report each check. |
 | `/work:commit` | Commit the outstanding changes as atomic commits in the project's message convention. Never pushes. |
-| `/work:ship [review\|now] [target]` | Verify, commit, review what the publish would carry (or reuse `/work:polish`'s convergence record), publish by the project's branch model, watch the workflow runs, and move the bound item to done once it is on the default branch. |
+| `/work:ship [review\|now] [target]` | Verify, commit, review what the publish would carry (or reuse `/work:polish`'s convergence record), publish by the project's branch model (rebasing onto a remote that moved, and resolving conflicts that are mechanical, such as a version both sides bumped), watch the workflow runs, and move the bound item to done once it is on the default branch. |
 | `/work:abandon [tree]` | Remove a linked worktree whose work is dropped, after listing what that loses and asking once; return its item to the queue if you say so. |
 | `/work:release` | Draft and create a GitHub release from the default branch. |
 
 All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
 
-The shared procedures for publishing and trees are [`docs/publish.md`](docs/publish.md) (branch model, pushing, integrating a linked worktree), [`docs/workspace-tree.md`](docs/workspace-tree.md) (entering and targeting trees) and [`docs/workspace-hooks.md`](docs/workspace-hooks.md) (a project's own `provision` and `integrate` hook-points).
+The shared procedures for publishing and trees are [`docs/publish.md`](docs/publish.md) (branch model, pushing, integrating a linked worktree), [`docs/rebase.md`](docs/rebase.md) (rebasing onto a moved remote, and which conflicts it resolves), [`docs/workspace-tree.md`](docs/workspace-tree.md) (entering and targeting trees) and [`docs/workspace-hooks.md`](docs/workspace-hooks.md) (a project's own `provision` and `integrate` hook-points).
 
 ## The binding: `.claude/work-item-source.json`
 

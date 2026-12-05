@@ -68,7 +68,7 @@ class PathsTest(unittest.TestCase):
                 self.assertTrue(exists(os.path.join(PLUGIN, "skills"), found), f"{rel}: {found}")
             for found in re.findall(r"`(docs/" + PATH_CHARS + ")`", text):
                 self.assertTrue(exists(PLUGIN, found), f"{rel}: {found}")
-            for found in re.findall(r"`((?:publish|workspace-tree|workspace-hooks|method|rules)\.md)`", text):
+            for found in re.findall(r"`((?:publish|rebase|workspace-tree|workspace-hooks|method|rules)\.md)`", text):
                 self.assertTrue(exists(os.path.join(PLUGIN, "docs"), found), f"{rel}: {found}")
 
     def test_the_scripts_are_executable(self):
