@@ -22,7 +22,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:review-pr <ref>` | Review a GitHub pull request — `123`, `repo#123`, `owner/repo#123` or a URL — and optionally post the findings to it as a comment review (never an approval). |
 | `/work:verify` | Run the project's verification set (its stated checks, else its toolchain's standard ones) and report each check. |
 | `/work:commit` | Commit the outstanding changes as atomic commits in the project's message convention. Never pushes. |
-| `/work:ship [review\|now] [target]` | Verify, commit, review what the publish would carry (or reuse `/work:polish`'s convergence record), publish by the project's branch model (rebasing onto a remote that moved, and resolving conflicts that are mechanical, such as a version both sides bumped), watch the workflow runs, and move the bound item to done once it is on the default branch. |
+| `/work:ship [review\|now] [target]` | Verify, commit, review what the publish would carry (or reuse `/work:polish`'s convergence record), publish by the project's branch model (rebasing onto a remote that moved, and resolving conflicts that are mechanical), watch the workflow runs, and move the bound item to done once it is on the default branch. |
 | `/work:abandon [tree]` | Remove a linked worktree whose work is dropped, after listing what that loses and asking once; return its item to the queue if you say so. |
 | `/work:release` | Draft and create a GitHub release from the default branch. |
 
@@ -97,6 +97,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 - `review-diff` — prepares a diff for review (`--tree` prints the working tree's snapshot hash, `--target` the publish target, `--transient` history a push would carry unread).
 - `review-state` — reads and writes the review directory, its ledger and its round records.
 - `push-runs` — finds the GitHub workflow runs a push started, and watches one.
+- `rebase-onto` — rebases onto an `origin/` ref with rerere off, taking no other option: the one rebase `/work:ship` is allowed to start.
 - `work-status` — the work segment for a status line (below).
 
 `-h` prints each one's usage.

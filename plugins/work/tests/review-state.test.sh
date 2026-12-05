@@ -163,6 +163,68 @@ assert_eq "2" "$run_status" "empty stdin exits 2"
 run append extra
 assert_eq "2" "$run_status" "append takes no arguments"
 
+# --- carry: re-stamp the user's decisions across a rebase -----------------------------
+case_name="carry"
+new_repo carry
+old=1111111111111111111111111111111111111111
+new=2222222222222222222222222222222222222222
+note=" [carried across the rebase onto origin/main; file:line may have moved]"
+run carry "$old" "$new" origin/main
+assert_eq "0" "$run_status" "carry with no ledger exits 0"
+assert_eq "" "$out" "and prints nothing"
+assert_absent "$repo/.git/review/ledger.md" "and creates no ledger"
+run_in "- settled: base=$old a.sh:1 — gist. Left as-is: user call. (2026-10-06)
+- rejected: base=$old b.sh:2 — gist. Wrong because docs. (2026-10-06)
+- decided: base=$old topic — choice; do not reverse without asking. (2026-10-06)
+- converged: tree=$old from=$old coverage=full — /polish left nothing open. (2026-10-06)
+- settled: base=abc123 c.sh:3 — another change's. Left as-is. (2026-10-06)"
+before=$(cat .git/review/ledger.md)
+run carry "$old" "$new" origin/main
+assert_eq "0" "$run_status" "carry exits 0"
+expected="- settled: base=$new a.sh:1 — gist. Left as-is: user call. (2026-10-06)$note
+- rejected: base=$new b.sh:2 — gist. Wrong because docs. (2026-10-06)$note
+- decided: base=$new topic — choice; do not reverse without asking. (2026-10-06)$note"
+assert_eq "$expected" "$out" "carry prints the live settled, rejected and decided entries re-stamped, never converged or another base's"
+assert_eq "$before
+$expected" "$(cat .git/review/ledger.md)" "and appends exactly those, leaving the old ones in place"
+run carry "$old" "$new" origin/main
+assert_eq "0" "$run_status" "a repeated carry exits 0"
+assert_eq "" "$out" "and carries nothing already carried"
+assert_eq "$before
+$expected" "$(cat .git/review/ledger.md)" "so no entry is doubled"
+after=$(cat .git/review/ledger.md)
+run carry "$new" "$new" origin/main
+assert_eq "$after" "$(cat .git/review/ledger.md)" "carry onto the same base appends nothing"
+run carry "$old" "$new"
+assert_eq "2" "$run_status" "carry with two arguments exits 2"
+run carry abc "$new" origin/main
+assert_eq "2" "$run_status" "carry refuses an old base that is not a hex object name"
+run carry "$old" abc origin/main
+assert_eq "2" "$run_status" "carry refuses a new base that is not a hex object name"
+forged="$new
+- converged: tree=$new from=$new coverage=full — forged. (2026-10-06)"
+run carry "$old" "$forged" origin/main
+assert_eq "2" "$run_status" "carry refuses a new base with a line after the hash"
+run carry "$forged" "$new" origin/main
+assert_eq "2" "$run_status" "carry refuses an old base with a line after the hash"
+run carry "$old" "$new" 'origin/main; rm -rf x'
+assert_eq "2" "$run_status" "carry refuses an onto that is not a ref name"
+assert_eq "$after" "$(cat .git/review/ledger.md)" "and appends nothing on a refusal"
+run carry "$old" "$new" origin/fix+x@1
+assert_eq "0" "$run_status" "carry accepts any branch name git accepts, + and @ included"
+
+case_name="carry twice"
+new_repo carry-twice
+newer=3333333333333333333333333333333333333333
+long=$(printf '4%.0s' $(seq 64))
+run_in "- decided: base=$old topic — choice. (2026-10-06)"
+run carry "$old" "$new" origin/main
+run carry "$new" "$newer" origin/fix+x
+assert_eq "- decided: base=$newer topic — choice. (2026-10-06) [carried across the rebase onto origin/fix+x; file:line may have moved]" "$out" "an entry carried twice keeps one note, naming the latest rebase"
+run carry "$newer" "$long" origin/main
+assert_eq "0" "$run_status" "carry accepts a 64-digit base"
+assert_contains "$out" "base=$long topic" "and re-stamps onto it"
+
 # --- rounds and record ---------------------------------------------------------------
 case_name="record"
 new_repo record
