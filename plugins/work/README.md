@@ -16,6 +16,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 
 | Command | |
 |---|---|
+| `/work:next [id \| project \| text]` | Pick the next work item — this tree's own, in-flight work of yours left without a tree, or the top of the queue — or the one named; enter its tree, plan it, and on approval claim, bind and implement it, ending with the handoff to review. |
 | `/work:adhoc <what>` | Put this tree in ad hoc mode (below). |
 | `/work:review` | Review everything not yet published, then fix the findings you pick, by class, and check the fixes. |
 | `/work:polish [N [M]] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review. |
@@ -26,7 +27,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:abandon [tree]` | Remove a linked worktree whose work is dropped, after listing what that loses and asking once; return its item to the queue if you say so. |
 | `/work:release` | Draft and create a GitHub release from the default branch. |
 
-All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
+All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/next`, `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
 
 The shared procedures for publishing and trees are [`docs/publish.md`](docs/publish.md) (branch model, pushing, integrating a linked worktree), [`docs/rebase.md`](docs/rebase.md) (rebasing onto a moved remote, and which conflicts it resolves), [`docs/workspace-tree.md`](docs/workspace-tree.md) (entering and targeting trees) and [`docs/workspace-hooks.md`](docs/workspace-hooks.md) (a project's own `provision` and `integrate` hook-points).
 

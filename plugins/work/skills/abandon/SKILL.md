@@ -23,7 +23,7 @@ An optional argument names the tree: `$ARGUMENTS`. Run `git rev-parse --path-for
 
 Then where the session may act from:
 
-- **In the target tree, entered by this session** — `EnterWorktree` earlier in this session (through `/next`, `workspace-tree.md` or by hand). The listing in § 2 runs here, in the tree; § 3 leaves it with `ExitWorktree` and does the rest from the main checkout.
+- **In the target tree, entered by this session** — `EnterWorktree` earlier in this session (through `/work:next`, `workspace-tree.md` or by hand). The listing in § 2 runs here, in the tree; § 3 leaves it with `ExitWorktree` and does the rest from the main checkout.
 - **In the target tree, but not entered by this session** — the session was opened in it. `ExitWorktree` cannot leave a tree this session did not enter, and everything after the confirmation must run from the main checkout. Stop before asking anything: tell the user to exit this session and run `/work:abandon <name>` from a session in the main checkout.
 - **In the main checkout, naming a tree** — the session is not isolated, so § 2 reads the tree with `git -C <tree> …`. First its lock, the `locked` line `git worktree list --porcelain` prints under it:
   - **none** — go on.

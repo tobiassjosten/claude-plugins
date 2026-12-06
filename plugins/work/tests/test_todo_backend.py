@@ -138,7 +138,7 @@ class TodoTest(unittest.TestCase):
 
     def test_a_reused_id_inherits_no_blocker(self):
         cli(self.tree, "link", "T-3", "--blocked-by", "T-4")
-        # Removed by hand, as /next and older tooling do: its tag stays behind.
+        # Removed by hand, as older tooling does: its tag stays behind.
         todo = self.todo()
         self.repo.write(self.tree, "TODO.md", todo.replace("T-4 Look into flaky test\n", ""))
         self.assertIn("[blocked-by: T-4]", self.todo())

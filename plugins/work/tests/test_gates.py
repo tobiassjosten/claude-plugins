@@ -509,9 +509,15 @@ class AdHocTest(unittest.TestCase):
         self.assertIn(os.path.join(gd, "task.txt"), out["message"])
 
     def test_only_the_user_can_start_it(self):
-        with open(os.path.join(support.PLUGIN, "skills", "adhoc", "SKILL.md"), encoding="utf-8") as f:
-            head = f.read().split("---")[1]
-        self.assertIn("disable-model-invocation: true", head)
+        # /work:verify is the one command the model starts itself; fanout and
+        # fix are procedures other skills follow, not commands.
+        for name in sorted(os.listdir(os.path.join(support.PLUGIN, "skills"))):
+            if name in ("verify", "fanout", "fix"):
+                continue
+            with open(os.path.join(support.PLUGIN, "skills", name, "SKILL.md"),
+                      encoding="utf-8") as f:
+                head = f.read().split("---")[1]
+            self.assertIn("disable-model-invocation: true", head, name)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Bind one tree to the one work item it is working on, and read that binding back.
-# Shared by /next (lists every tree's before selecting, then writes), /mill (lists them
+# Shared by /work:next (lists every tree's before selecting, then writes), /mill (lists them
 # when resolving its items, and clears on a skipped item or when it continues past one
 # whose push or advance stopped in the main checkout), /work:ship (reads, then clears),
 # /work:commit (rewrites it with the same item when it moves the work onto a new
@@ -40,15 +40,13 @@
 #
 # KEY: value lines, one per line, matching the meta.txt written into each review run
 # directory alongside it rather than the ledger's markdown. Keys:
-#   SOURCE   the work-item source kind — backlog, todo, file, a tracker's name (linear,
-#            jira), or whatever else a project documents. Lowercase token; not
-#            validated against a fixed list, because /next's list of sources is
-#            explicitly not exhaustive.
+#   SOURCE   the work-item source kind — the backend `work-item capabilities` names (todo,
+#            files, linear), or adhoc for ad hoc mode. Lowercase token; not validated
+#            against a fixed list, because the work plugin's backends are not a closed
+#            set: more are planned.
 #   ID       the work item's id in that source. With SOURCE, this is what /work:ship
 #            acts on.
-#   TITLE    a human label, for summaries and the statusline — and, for a todo item
-#            whose ID is only a slug, what /next and /work:ship match the task line
-#            against.
+#   TITLE    a human label, for summaries and the statusline.
 #            Optional. It is copied from the work-item source, so for a tracker it is
 #            text anyone who can edit the item controls. The SessionStart hook leaves it
 #            out, so it is not injected into every new session; a caller that reads the
@@ -187,7 +185,7 @@ set | rebind)
 	# A token, not free text: SOURCE says which source the ID belongs to, and `adhoc`
 	# puts the tree in ad hoc mode, which /work:ship and the work plugin's gates branch
 	# on, so a typo there would read as some other source. Deliberately not checked
-	# against a fixed list — /next calls its sources examples, not an exhaustive set.
+	# against a fixed list — the backends are not a closed set: more are planned.
 	case $source in
 	*[!a-z0-9-]* | -* | *- | "") die "--source must be a lowercase token (a-z, 0-9, -), got: $source" ;;
 	esac
@@ -201,7 +199,7 @@ set | rebind)
 		base=$(git rev-parse HEAD 2>/dev/null) || base=
 	fi
 
-	# Refuse to silently retarget the tree. Rewriting the same id is how /next refreshes a
+	# Refuse to silently retarget the tree. Rewriting the same id is how /work:next refreshes a
 	# marker after a rebase or a retitle, so that stays idempotent; pointing it at a
 	# *different* item is the mistake this guard exists to catch, and it is also where the
 	# one-task-per-tree rule (docs/method.md § Trees and the task marker) bottoms out.

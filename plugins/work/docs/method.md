@@ -77,7 +77,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 ### Working and closing a project
 
-**Fixed.** Work happens only in a **now** project. When the pick sits in a next or later project, that project is promoted first — after asking, while planning, before any plan is approved. An item with no project is first placed in a now project or a new one. A done or dropped project is not worked.
+**Fixed.** Work happens only in a **now** project. When the pick sits in a next or later project, that project is promoted first: the user is asked while planning, and the promotion is written on approval, with the plan's bookkeeping. An item with no project is first placed in a now project or a new one. A done or dropped project is not worked.
 
 **Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/forge <project>`'s closing run, or by grooming for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
 
@@ -180,7 +180,7 @@ Work is discovered by either party, but **only the user approves filing it** —
 
 ### 2. Plan — the plan gate
 
-The user picks the item (usually `/next`). It stays todo while Claude researches the current system and drafts a plan in plan mode, iterating there until it is right. A plan already sitting on a picked item is an outdated prescription: mined for details, never followed — the plan is always drafted fresh from the current code.
+The user picks the item (usually `/work:next`). It stays todo while Claude researches the current system and drafts a plan in plan mode, iterating there until it is right. A plan already sitting on a picked item is an outdated prescription: mined for details, never followed — the plan is always drafted fresh from the current code.
 
 On approval, the plan's first step is its **bookkeeping**: claim the item (in_progress, assigned to the user — `work-item claim`, or what the mapping does instead), record the plan as a comment where the source has comments, and bind the tree's task marker. Approving the plan triggers that step, so **in_progress is the durable record of plan approval**, and an in_progress item always carries its approved plan.
 
@@ -215,7 +215,7 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 - **It is advisory.** Before acting on its id — moving, ticking, commenting — run `task-marker check` and re-read the item; on a mismatch, report it rather than act.
 - **Never pick a claimed item** — in_progress, in_review, assigned in its source, or named by another tree's marker — without the user's say-so. Where a source has no claim state of its own (a `TODO.md`, per-task files on a branch), the markers on this machine are the only claim another tree can see.
 - **Whoever finishes the item clears the marker.**
-- **Work in a tree where the project isolates.** As soon as work is decided outside `/next` — a tracked item, or a change with no item at all — and before planning, claiming, binding or editing anything for it, enter its tree per `workspace-tree.md`. A session already in a linked worktree stays in it. A project that describes no isolation is worked in place.
+- **Work in a tree where the project isolates.** As soon as work is decided outside `/work:next` — a tracked item, or a change with no item at all — and before planning, claiming, binding or editing anything for it, enter its tree per `workspace-tree.md`. A session already in a linked worktree stays in it. A project that describes no isolation is worked in place.
 - **A linked worktree finishes only through `/work:commit` or `/work:ship`, and is dropped only through `/work:abandon`.** A request in other words to commit, push, ship, land, drop or discard is answered by naming those commands, never carried out by hand around them: a finish from a tree can deploy, and dropping one destroys work.
 - **The main checkout's default branch is the single point of contact with `origin`.** A landing fast-forwards it onto the tree's branch and pushes it by name; nothing pushes `<branch>:<default>` or `<sha>:<default>`, and nothing pulls or leaves a merge commit on it (`publish.md`).
 

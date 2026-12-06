@@ -1,8 +1,8 @@
 """A `TODO.md` file as the work-item source.
 
-The format extends the one `/next` already reads — plain content lines are
-tasks; `#`, `-` and `>` lines and blank lines are structure — so a TODO.md stays
-readable by both:
+The format extends the one the older, pre-plugin `/next` read — plain content
+lines are tasks; `#`, `-` and `>` lines and blank lines are structure — so a
+TODO.md stays readable by both:
 
     # TODO
 
@@ -23,7 +23,7 @@ first task are the project's fields, and `## Backlog` is the pool. A task is a
 content line with a `<prefix>-<n>` id; the lines under it, up to the next task
 or section, are its description. What TODO.md cannot hold, it says so: no users
 or comments, no in-flight states (the task marker is the claim), and a done or
-canceled task leaves the file, as `/next` has always done. See
+canceled task leaves the file, as the older `/next` always did. See
 docs/mappings/todo.md.
 """
 
@@ -278,7 +278,7 @@ class TodoBackend(Backend):
         out = super().capabilities()
         out["unsupported_states"] = {"in_progress": NO_CLAIM, "in_review": NO_CLAIM}
         out["notes"] = [
-            "a done or canceled task is removed from TODO.md, as /next does",
+            "a done or canceled task is removed from TODO.md",
             "project priority is the order of the sections; reorder them by hand",
             "lines without an id are listed as untagged and cannot be addressed",
         ]

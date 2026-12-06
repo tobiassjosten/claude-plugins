@@ -1,6 +1,6 @@
 # Mapping: a `TODO.md` file (`backend: "todo"`)
 
-One markdown file in the repository, `TODO.md` by default (`todo.path`). The format extends the one `/next` has always read — plain content lines are tasks; `#`, `-` and `>` lines and blank lines are structure — so the file stays readable by hand and by older tooling alike.
+One markdown file in the repository, `TODO.md` by default (`todo.path`). The format extends the one the older, pre-plugin `/next` read — plain content lines are tasks; `#`, `-` and `>` lines and blank lines are structure — so the file stays readable by hand and by older tooling alike.
 
 ```markdown
 # TODO
@@ -44,7 +44,7 @@ A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-it
 |---|---|
 | todo vs backlog | Derived: a task in a now or next project is todo, anywhere else backlog. A task in a now or next project that is not ready carries a `[backlog]` tag. Promoting a later project makes its tasks todo at once, so placeholders must say so (`Not ready — placeholder`), which the queue passes over. |
 | in_progress, in_review | Not stored. `move` to either exits 3; the task marker records the claim, and the plan file and the session record the review. |
-| done, canceled | The task's lines are removed, as `/next` has always done; `move` confirms by reading back that it is gone. History is in git. |
+| done, canceled | The task's lines are removed, as the older `/next` always did; `move` confirms by reading back that it is gone. History is in git. |
 | done, dropped projects | The section is removed — refused while it still holds tasks. |
 | comments | None. The plan lives in the plan file; the outcome in the commit message. `comment` exits 3. |
 | users, `--mine`, `whoami` | None; the markers (`task-marker list`) are the only claims. |

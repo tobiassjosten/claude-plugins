@@ -1,6 +1,6 @@
 #!/bin/sh
 # Behavioural tests for bin/task-marker — the binding between a tree and the work item it
-# is on, which /next writes, /work:ship resolves its Finish gate from and clears, the
+# is on, which /work:next writes, /work:ship resolves its Finish gate from and clears, the
 # status line reads on every render and the SessionStart hook reads once per session. Each
 # case builds a throwaway repo under $TMPDIR and asserts on what the script printed, wrote
 # and exited with. Nothing here touches the repo it lives in.
@@ -8,8 +8,8 @@
 # Run it with `make check`, or directly: sh plugins/work/tests/task-marker.test.sh
 #
 # The exit codes are the contract: /work:ship branches on check's 1 (no marker, nothing
-# to advance) and 3 (mismatch, stop); /next and the tree rule in docs/method.md stop when
-# get shows a different item bound, and /next falls back on set's 2 if one appears after
+# to advance) and 3 (mismatch, stop); /work:next and the tree rule in docs/method.md stop when
+# get shows a different item bound, and /work:next falls back on set's 2 if one appears after
 # that check.
 # So every case checks the exit status.
 set -u
