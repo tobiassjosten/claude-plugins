@@ -38,6 +38,21 @@ def main_checkout(cwd):
     return os.path.dirname(common) if common else ""
 
 
+def main_tree(cwd):
+    """The main checkout's work tree, or "" when git cannot say. Unlike
+    main_checkout, right for a separate git dir run from the main checkout,
+    where `git worktree list` names the git dir instead; from a linked tree
+    it is what that list gives first."""
+    common = common_dir(cwd)
+    if common and git_dir(cwd) == common:
+        return toplevel(cwd)
+    for line in _git(cwd, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            return line[len("worktree "):]
+        break
+    return ""
+
+
 def user_name(cwd):
     return _git(cwd, "config", "user.name")
 

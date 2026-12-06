@@ -318,9 +318,14 @@ list)
 		[ -f "$m" ] || continue
 		dir=${m%/task.txt}
 		if [ "$dir" = "$common" ]; then
-			# The main checkout is the first entry git lists.
-			tree=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-		elif tree=$(cat "$dir/gitdir" 2>/dev/null); then
+			# The main checkout: its top level when run there, since for a separate git dir
+			# `git worktree list` names the git dir; from a linked tree, git's first entry.
+			if [ "$(git rev-parse --path-format=absolute --absolute-git-dir)" = "$common" ]; then
+				tree=$(git rev-parse --show-toplevel)
+			else
+				tree=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+			fi
+		elif tree=$(cat "$dir/gitdir" 2>/dev/null) && [ -n "$tree" ]; then
 			# A linked worktree's gitdir file names the .git file at its root — relative
 			# to this admin directory under worktree.useRelativePaths, so resolve it there.
 			case $tree in
@@ -333,11 +338,12 @@ list)
 			tree='?'
 		fi
 		# * this tree, - another tree, ! a tree whose directory is gone: its admin directory
-		# and marker linger until `git worktree prune`, so it claims nothing any more.
+		# and marker linger until `git worktree prune`, so it claims nothing any more. A
+		# tree that cannot be located (?) is another tree's: its claim holds.
 		this=-
 		if [ "$m" = "$marker" ]; then
 			this='*'
-		elif [ ! -d "$tree" ]; then
+		elif [ "$tree" != '?' ] && [ ! -d "$tree" ]; then
 			this='!'
 		fi
 		printf '%s\t%s\t%s\t%s\t%s\n' "$this" "$tree" \

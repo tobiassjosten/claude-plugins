@@ -358,13 +358,28 @@ assert_contains "$out" "-${tab}$work/list-one${tab}linear${tab}ONE-1${tab}" "and
 rm "$list_main/.git/worktrees/list-two/gitdir"
 run list
 assert_eq "0" "$run_status" "list with an unreadable gitdir still exits 0"
-assert_contains "$out" "!${tab}?${tab}linear${tab}${tab}" "its tree is ? and marked !"
+assert_contains "$out" "-${tab}?${tab}linear${tab}${tab}" "its tree is ? and its claim holds (-)"
 assert_contains "$out" "-${tab}$work/list-one${tab}linear${tab}ONE-1${tab}" "and the other trees are still listed"
+: >"$list_main/.git/worktrees/list-two/gitdir"
+run list
+assert_eq "0" "$run_status" "list with an empty gitdir file still exits 0"
+assert_contains "$out" "-${tab}?${tab}linear${tab}${tab}" "an empty gitdir file is ? too"
 
 # worktree.useRelativePaths (git 2.48+) writes the gitdir file relative to the admin dir.
 printf '../../../../list-one/.git\n' >"$list_main/.git/worktrees/list-one/gitdir"
 run list
 assert_contains "$out" "-${tab}$work/list-one${tab}linear${tab}ONE-1${tab}" "a relative gitdir is resolved to the tree's absolute path"
+
+# A main checkout with a separate git dir is named by its work tree, not the git dir
+# `git worktree list` gives for it.
+mkdir -p "$work/list-sep"
+git init -q -b main --separate-git-dir "$work/list-sep.git" "$work/list-sep"
+cd "$work/list-sep" || exit 1
+sep_tree=$(pwd -P)
+sh "$script" set --source todo --id SEP-1 >/dev/null
+run list
+assert_eq "0" "$run_status" "list with a separate git dir exits 0"
+assert_contains "$out" "*${tab}${sep_tree}${tab}todo${tab}SEP-1${tab}" "a separate git dir's main checkout is named by its work tree"
 
 # --- trees: every task tree and what it still holds ----------------------------------
 case_name="trees"

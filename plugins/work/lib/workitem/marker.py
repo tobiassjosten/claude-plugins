@@ -52,8 +52,14 @@ def in_git_dir(git_dir):
         return None
 
 
+# The key all_trees adds to the main checkout's marker: its work tree, which
+# only git can tell (a separate git dir is not inside the tree it serves).
+MAIN_TREE = "MAIN_TREE"
+
+
 def all_trees(tree):
-    """Every marker in the repository: a list of field dicts with a GIT_DIR key."""
+    """Every marker in the repository: a list of field dicts with a GIT_DIR key,
+    and MAIN_TREE on the main checkout's."""
     common = gitutil.common_dir(tree)
     if not common:
         return []
@@ -62,7 +68,10 @@ def all_trees(tree):
     for path in paths:
         fields = _read(path)
         if fields.get("ID"):
-            out.append(dict(fields, GIT_DIR=os.path.dirname(path)))
+            entry = dict(fields, GIT_DIR=os.path.dirname(path))
+            if entry["GIT_DIR"] == common:
+                entry[MAIN_TREE] = gitutil.main_tree(tree)
+            out.append(entry)
     return out
 
 
@@ -75,5 +84,35 @@ def is_adhoc(fields):
     return fields.get("SOURCE", "").lower() == ADHOC
 
 
+def tree_of(fields):
+    """The work tree a marker from `all_trees` belongs to, or None when that
+    cannot be told (a linked tree whose gitdir file is unreadable or empty)."""
+    if MAIN_TREE in fields:
+        return fields[MAIN_TREE] or None
+    git_dir = fields.get("GIT_DIR", "")
+    try:
+        with open(os.path.join(git_dir, "gitdir"), encoding="utf-8") as f:
+            target = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not target:
+        return None
+    # Relative to the admin directory under worktree.useRelativePaths.
+    target = os.path.normpath(os.path.join(git_dir, target))
+    if os.path.basename(target) == ".git":
+        target = os.path.dirname(target)
+    return target
+
+
+def gone(fields):
+    """True when the marker belongs to a tree whose directory is gone: its
+    admin directory and marker linger until `git worktree prune`, but it claims
+    nothing any more (the `!` rows of `task-marker list`). A tree that cannot
+    be located is counted as present, so its claim holds."""
+    tree = tree_of(fields)
+    return tree is not None and not os.path.isdir(tree)
+
+
 def claimed_ids(tree):
-    return {m["ID"] for m in all_trees(tree) if not is_adhoc(m)}
+    """Every ID a tree's marker claims: not ad hoc trees', and not gone trees'."""
+    return {m["ID"] for m in all_trees(tree) if not is_adhoc(m) and not gone(m)}

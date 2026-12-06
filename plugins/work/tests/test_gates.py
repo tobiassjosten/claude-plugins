@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -408,6 +409,28 @@ class AdHocTest(unittest.TestCase):
         self.repo.mark(self.repo.main, "T-1")
         self.repo.mark(self.repo.worktree, "T-2", source="adhoc")
         self.assertEqual(marker.claimed_ids(self.repo.main), {"T-1"})
+
+    def test_a_gone_tree_claims_nothing(self):
+        self.repo.mark(self.repo.main, "T-1")
+        self.repo.mark(self.repo.worktree, "T-2")
+        self.assertEqual(marker.claimed_ids(self.repo.main), {"T-1", "T-2"})
+        shutil.rmtree(self.repo.worktree)
+        self.assertEqual(marker.claimed_ids(self.repo.main), {"T-1"})
+
+    def test_a_relative_gitdir_still_finds_the_tree(self):
+        self.repo.mark(self.repo.worktree, "T-2")
+        gd = support.git(self.repo.worktree, "rev-parse", "--absolute-git-dir")
+        rel = os.path.relpath(os.path.join(self.repo.worktree, ".git"), gd)
+        with open(os.path.join(gd, "gitdir"), "w") as f:
+            f.write(rel + "\n")
+        self.assertEqual(marker.claimed_ids(self.repo.main), {"T-2"})
+
+    def test_an_unreadable_gitdir_keeps_the_claim(self):
+        self.repo.mark(self.repo.worktree, "T-2")
+        gd = support.git(self.repo.worktree, "rev-parse", "--absolute-git-dir")
+        os.remove(os.path.join(gd, "gitdir"))
+        shutil.rmtree(self.repo.worktree)
+        self.assertEqual(marker.claimed_ids(self.repo.main), {"T-2"})
 
     def test_session_start_reports_ad_hoc_mode(self):
         self.repo.mark(self.repo.main, "fix-typo", "Fix the README typo", source="adhoc")
