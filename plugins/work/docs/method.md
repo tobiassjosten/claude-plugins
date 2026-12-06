@@ -85,6 +85,10 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 **Tunable: the report** (`method.report`, default false). A project may publish a periodic report built from the board alone: the projects finished in the period, then now, next and later, each by name and short summary, with progress counted from item states. It is an add-on: the method works without it, and it needs from the board only what the method already keeps — project status, priority, a completion time, a short summary and item states.
 
+### Checking the board
+
+`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example an item queued or worked outside a project, a placeholder out of the backlog, a now project without dates, past its target or longer than the time box, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
+
 ## The item
 
 ### Anatomy

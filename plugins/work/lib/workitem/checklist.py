@@ -12,21 +12,55 @@ import re
 
 from .errors import NotFound, Usage
 
+# At any indentation: descriptions and plans nest fences in list items.
+FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 BOX = re.compile(r"^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.*)$")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+
+
+def outside_fences(lines):
+    """For each line, whether it is outside a fenced code block: a heading
+    quoted in a fence is example text, not structure. As in CommonMark, a fence
+    closes only on a run of the same character at least as long as its
+    opening."""
+    out, fence = [], None
+    for line in lines:
+        match = FENCE_RE.match(line)
+        if fence is None:
+            if match:
+                fence = match.group(1)
+            out.append(fence is None)
+        else:
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
+                    and not line.strip().lstrip(fence[0]):
+                fence = None
+            out.append(False)
+    return out
+
+
+def _unfenced(description):
+    """(line number, line) for every line outside a code fence."""
+    lines = description.split("\n")
+    for line_no, (line, live) in enumerate(zip(lines, outside_fences(lines))):
+        if live:
+            yield line_no, line
+
+
+def headings(description):
+    """The headings outside code fences, lowercased, whitespace collapsed."""
+    out = []
+    for _, line in _unfenced(description):
+        heading = HEADING.match(line)
+        if heading:
+            out.append(re.sub(r"\s+", " ", heading.group(1)).strip().lower())
+    return out
 
 
 def boxes(description):
     """Every checkbox: dicts of index, section, checked, text and line."""
     out = []
     section = None
-    in_fence = False
-    for line_no, line in enumerate(description.split("\n")):
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
+    for line_no, line in _unfenced(description):
         heading = HEADING.match(line)
         if heading:
             section = heading.group(1)

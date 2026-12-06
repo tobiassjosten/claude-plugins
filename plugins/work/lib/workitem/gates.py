@@ -29,7 +29,7 @@ import re
 import subprocess
 
 from . import config as configmod
-from . import gitutil, marker
+from . import checklist, gitutil, marker
 from .backends import for_config, narrowed, planned_shape
 from .errors import WorkItemError
 from .hookctx import session_tree
@@ -38,8 +38,6 @@ from .hookctx import session_tree
 # outside every item's section and code fence; the phrase inside a sentence,
 # a section or a fence does not count.
 ESCAPE_RE = re.compile(r"^[\s>*_-]*no work item applies[\s.*_]*$", re.I)
-# At any indentation: plans nest fences in list items.
-FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 CLAIM_RE = re.compile(r"work-item\s+claim\b")
 BIND_RE = re.compile(r"task-marker(?:\.sh)?\s+set\b")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
@@ -158,26 +156,6 @@ def edit_decision(payload):
 
 # -- plan gate -----------------------------------------------------------------
 
-def _outside_fences(lines):
-    """For each line, whether it is outside a fenced code block: a heading
-    quoted in a fence is example text, not structure. As in CommonMark, a fence
-    closes only on a run of the same character at least as long as its
-    opening."""
-    out, fence = [], None
-    for line in lines:
-        match = FENCE_RE.match(line)
-        if fence is None:
-            if match:
-                fence = match.group(1)
-            out.append(fence is None)
-        else:
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
-                    and not line.strip().lstrip(fence[0]):
-                fence = None
-            out.append(False)
-    return out
-
-
 def _spans(lines, live, id_pattern):
     """(id, start, end) for every per-item section: a level-2 or level-3
     heading outside a fence that starts with an item id, bare or as a link
@@ -250,7 +228,7 @@ def plan_decision(payload):
 
     needs_claim, id_pattern = _backend_shape(cfg, bound)
     lines = plan.splitlines()
-    live = _outside_fences(lines)
+    live = checklist.outside_fences(lines)
     spans = _spans(lines, live, id_pattern)
     if _escaped(lines, live, spans):
         return None

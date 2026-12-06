@@ -77,6 +77,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | `link <id> --blocked-by <id> [--remove]` | Blockers |
 | `tick <id> <index\|text> [--uncheck]` | Tick a checklist box |
 | `queue [--project p]` | The ready items in the method's order, what each now project waits on (`empty`: it has no open items), and the top next project |
+| `doctor [--project p]` | The board's breaches of the method's fixed rules, each with the rule it breaks and its fix: the exact command, or what you must decide first. A check it skips or runs only in part says why. Reports only; a board it cannot read fails with its exit code, never as one with nothing wrong. Parent items and labels are not checked yet. |
 | `project list [--status s,…]` · `get` · `create --name n --status s [--done-when d] [--priority n]` · `edit` · `move <id> <status>` · `comment` | Projects |
 
 | Exit | Meaning |

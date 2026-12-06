@@ -9,13 +9,15 @@ code is the contract.
 import argparse
 import json
 import os
+import shlex
 import sys
+from datetime import date
 
 from . import config as configmod
-from . import gitutil, marker, queue
+from . import doctor, gitutil, marker, queue
 from .backends import for_config
-from .errors import Usage, WorkItemError
-from .model import ITEM_STATES, OPEN, PROJECT_STATES
+from .errors import Unsupported, Usage, WorkItemError
+from .model import IN_FLIGHT, ITEM_STATES, OPEN, PROJECT_STATES
 
 
 def _states(value, allowed):
@@ -98,6 +100,9 @@ def parser():
 
     q = sub.add_parser("queue", help="the ready items, in the method's selection order")
     q.add_argument("--project")
+
+    doc = sub.add_parser("doctor", help="the board's breaches of the method, each with its fix")
+    doc.add_argument("--project", help="check only this project and its items")
 
     proj = sub.add_parser("project", help="projects: the bets work is shaped into")
     psub = proj.add_subparsers(dest="action", required=True)
@@ -204,6 +209,8 @@ def run(args):
         items = [item for p in projects if p.status == "now" and only in (None, p.id)
                  for item in backend.list_items(states=list(OPEN), project=p.id)]
         return queue.build(projects, items, marker.claimed_ids(tree), only_project=only)
+    if v == "doctor":
+        return _doctor(backend, cfg, tree, args.project)
 
     a = args.action
     if a == "list":
@@ -226,7 +233,58 @@ def run(args):
     raise Usage(f"unknown verb {v}")
 
 
+def _doctor(backend, cfg, tree, project):
+    """The whole open board, read once: a read that fails raises, so a board
+    that could not be read never comes back as one with nothing wrong."""
+    only = backend.get_project(project) if project else None
+    projects = backend.list_projects()
+    # For one project, only its items: the marker checks, the only ones that
+    # need the rest, are skipped then.
+    items = backend.list_items(states=list(OPEN), project=only.id if only else None)
+    supported = backend.capabilities()["supported"]
+    mine, markers = None, []
+    if only is None:
+        try:
+            mine = {i.id for i in backend.list_items(states=list(IN_FLIGHT), mine=True)}
+        except Unsupported:
+            pass
+        markers = marker.all_trees(tree)
+    return doctor.run(
+        projects, items, markers, date.today(),
+        timebox_days=cfg.method["timebox_days"],
+        has_assignees="claim" in supported, mine=mine, this_tree=tree,
+        # A source kept in the repository shows each tree its own branch's
+        # items, so another tree's marker may name one this tree cannot see.
+        check_other_trees=not backend.in_repository,
+        only_project=only)
+
+
+def _doctor_text(result):
+    lines = []
+    for f in result["findings"]:
+        s = f["subject"]
+        name = s.get("title") or s.get("name") or ""
+        # A marker finding is about a tree, or for a duplicate several; a tree
+        # that cannot be located goes by its git dir.
+        where = "".join(f"\n  tree: {t}" for t in s.get("trees") or [s.get("tree")] if t)
+        where += "".join(f"\n  git dir: {g}" for g in s.get("git_dirs") or [s.get("git_dir")] if g)
+        fix = f["fix"]
+        how = (shlex.join(fix["command"]) + (f"  (in {fix['in']})" if fix.get("in") else "")
+               if "command" in fix else "decide: " + fix["decide"])
+        lines.append(f"{f['check']}  {s['kind']} {s['id']} {name}".rstrip()
+                     + f"{where}\n  {f['message']}\n  rule: {f['rule']}\n  fix: {how}")
+    if not lines:
+        lines.append("no findings")
+    for check, why in result["skipped"].items():
+        lines.append(f"skipped {check}: {why}")
+    for check, how in result.get("notes", {}).items():
+        lines.append(f"note {check}: {how}")
+    return "\n".join(lines)
+
+
 def _text(value):
+    if isinstance(value, dict) and "findings" in value and "checked" in value:
+        return _doctor_text(value)
     if isinstance(value, list):
         lines = []
         for entry in value:
