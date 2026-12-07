@@ -1,5 +1,7 @@
 # Setting up a project's work-item binding
 
+`/work:migrate` follows these steps as its first one, when a project has no binding; it then checks the board and the repository, and records the setup it checked against in the binding's `"setup"` key.
+
 A project tracks its work with this plugin once it commits `.claude/work-item-source.json`, the **binding**: which backend holds its items, where, and what the tracker calls each of the method's states. Without one the method is off in that project — the session-start notice says so in one line — while `/work:review`, `/work:polish`, `/work:commit`, `/work:ship` and the rest work regardless. Set a binding up only when the user asks for it.
 
 1. Work out the binding from what the project already documents — `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/` — and from the repository: a Backlog.md board, a `TODO.md`, a directory of per-task markdown files, a tracker's MCP server in `.mcp.json`, a tracker named in the docs. The session-start notice lists the signals it found.

@@ -139,8 +139,8 @@ class PathsTest(unittest.TestCase):
 
     def test_every_scoped_skill_name_is_a_skill(self):
         # A misspelt /work:grom sends the reader to a command that does not
-        # exist. `planned` holds the names used ahead of their skills.
-        planned = {"migrate"}
+        # exist. `planned` holds any name used ahead of its skill.
+        planned = set()
         skills = set(os.listdir(os.path.join(PLUGIN, "skills"))) | planned
         files = list(sources(("agents", "bin", "docs", "hooks", "lib", "skills")))
         for readme in (os.path.join(PLUGIN, "README.md"), os.path.join(PLUGIN, "..", "..", "README.md")):

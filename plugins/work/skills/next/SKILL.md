@@ -15,7 +15,7 @@ Every read and write of the board goes through `work-item` (`${CLAUDE_PLUGIN_ROO
 
 ## 0. The binding
 
-`work-item config validate`. With no binding (exit 2, *no `.claude/work-item-source.json`*), the method is off in this repository: say so, and that setting one up is `${CLAUDE_PLUGIN_ROOT}/docs/setup.md`'s, then stop. An invalid one: give its errors and stop. Then read `work-item capabilities` once: its `backend` is the `--source` the bind step uses, and its `unsupported` verbs and `unsupported_states` decide which bookkeeping steps the plan holds (§ 7).
+`work-item config validate`. With no binding (exit 2, *no `.claude/work-item-source.json`*), the method is off in this repository: say so, and that `/work:migrate`, which the user runs, sets one up (by `${CLAUDE_PLUGIN_ROOT}/docs/setup.md`), then stop. An invalid one: give its errors and stop. Then read `work-item capabilities` once: its `backend` is the `--source` the bind step uses, and its `unsupported` verbs and `unsupported_states` decide which bookkeeping steps the plan holds (§ 7).
 
 ## 1. What this tree already holds
 
