@@ -79,7 +79,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 **Fixed.** Work happens only in a **now** project. When the pick sits in a next or later project, that project is promoted first: the user is asked while planning, and the promotion is written on approval, with the plan's bookkeeping. An item with no project is first placed in a now project or a new one. A done or dropped project is not worked.
 
-**Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/forge <project>`'s closing run, or by grooming for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
+**Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/work:forge <project>`'s closing run, or by grooming for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
 
 ### The stakeholder report
 

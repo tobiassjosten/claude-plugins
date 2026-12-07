@@ -38,7 +38,7 @@ A resumed item is not trusted on the marker's word: § 6 verifies it before anyt
 
 **Otherwise:**
 
-- **No argument** — `work-item queue`. Its `ready` list is the method's order (`docs/method.md` § *Order*): take the first item not claimed (§ 3). With none ready, report what each now project waits on — its `waiting` entry's `held` items with their reasons, items `in_flight`, and an `empty` project (no open items left: its done-when is checked with the user and the project closed, by `/forge <project>` or grooming, `docs/method.md` § *Working and closing a project*) — and the `next_project` to promote, then stop: there is nothing to pick.
+- **No argument** — `work-item queue`. Its `ready` list is the method's order (`docs/method.md` § *Order*): take the first item not claimed (§ 3). With none ready, report what each now project waits on — its `waiting` entry's `held` items with their reasons, items `in_flight`, and an `empty` project (no open items left: its done-when is checked with the user and the project closed, by `/work:forge <project>` or grooming, `docs/method.md` § *Working and closing a project*) — and the `next_project` to promote, then stop: there is nothing to pick.
 - **An item id** — `work-item get <id>`.
 - **A project** (its id or name) — `work-item project get <arg>`. An argument both an item and a project match → ask (`AskUserQuestion`) which was meant. By the project's status (`docs/method.md` § *Working and closing a project*):
   - **now** — `work-item queue --project <id>`, read as for no argument but for this project only.

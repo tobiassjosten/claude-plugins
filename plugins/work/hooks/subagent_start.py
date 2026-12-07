@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """SubagentStart: give a subagent the work method's always-on rules.
 
-`/forge` spawns agents that implement items, and the docs do not say whether a
-SessionStart hook's context reaches them. Rules only — no board read, so it is
-cheap. Silent where the project has no valid config. Fails open.
+`/work:forge` spawns agents that implement items, and the docs do not say
+whether a SessionStart hook's context reaches them. Rules only — no board read,
+so it is cheap. Silent where the project has no valid config. Fails open.
 """
 import os
 import sys

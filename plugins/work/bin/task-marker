@@ -1,13 +1,13 @@
 #!/bin/sh
 # Bind one tree to the one work item it is working on, and read that binding back.
-# Shared by /work:next (lists every tree's before selecting, then writes), /mill (lists them
-# when resolving its items, and clears on a skipped item or when it continues past one
-# whose push or advance stopped in the main checkout), /work:ship (reads, then clears),
-# /work:commit (rewrites it with the same item when it moves the work onto a new
-# branch), /work:abandon (reads the marker of the tree it removes, and lists them to
-# resolve its argument), the /forge and /work:polish summaries (name it), the work
-# plugin's hooks (the session-start notice prints this tree's marker, and in a main
-# checkout the trees `trees` finds waiting; the gates read it), /work:ship and
+# Shared by /work:next (lists every tree's before selecting, then writes), /work:mill
+# (lists them when resolving its items, and clears on a skipped item or when it
+# continues past one whose push or advance stopped in the main checkout), /work:ship
+# (reads, then clears), /work:commit (rewrites it with the same item when it moves the
+# work onto a new branch), /work:abandon (reads the marker of the tree it removes, and
+# lists them to resolve its argument), the /work:forge and /work:polish summaries (name
+# it), the work plugin's hooks (the session-start notice prints this tree's marker, and
+# in a main checkout the trees `trees` finds waiting; the gates read it), /work:ship and
 # /work:polish (pick a target tree from `trees`), a status line that shows ID and TITLE,
 # and the tree rules in docs/method.md (set, check and clear for work started by hand),
 # so the marker's path, format and validation live in one place.

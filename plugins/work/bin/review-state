@@ -1,6 +1,6 @@
 #!/bin/sh
 # Locate, append to and delete the review directory, its ledger and its round records.
-# Shared by /work:review, /work:polish, /work:ship, /forge, /mill and the review
+# Shared by /work:review, /work:polish, /work:ship, /work:forge, /work:mill and the review
 # orchestration in the fanout skill, so every write to that directory goes through
 # one plain command.
 #

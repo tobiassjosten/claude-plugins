@@ -82,7 +82,7 @@ The marker went with the tree; what it named is settled here — only **after** 
 
   An item no longer claimed (moved on, or assigned to someone else) is reported as it stands and left alone. A failed `release` (any non-zero exit) is reported plainly with the CLI's message, naming the item as still to be returned by hand.
 
-No marker — the usual case for a tree `/mill` skipped, which returned its item and cleared the marker already, or for work with no item — means there is nothing to settle.
+No marker — the usual case for a tree `/work:mill` skipped, which returned its item and cleared the marker already, or for work with no item — means there is nothing to settle.
 
 ## 5. Report
 
