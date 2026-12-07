@@ -89,14 +89,25 @@ class PathsTest(unittest.TestCase):
 
     def test_skills_are_named_with_the_plugins_namespace(self):
         # A bare /forge or /next reaches the user skill of that name where the
-        # dotfiles still carry one. The lines kept speak of the skills from
-        # before the plugin, or of the names round records still use.
+        # dotfiles still carry one. Each span kept speaks of the skills from
+        # before the plugin, or of the names round records still use; it is cut
+        # from its line, so the rest of that paragraph is still checked.
         names = "|".join(os.listdir(os.path.join(PLUGIN, "skills")))
-        bare = re.compile(r"(?:^|[` (\"])/(" + names + r")\b(?![/.-])")
-        kept = ("pre-plugin", "older `/next`", "before 2026-10-09", "An opt-in naming", "by=")
-        for rel, text in sources(("agents", "bin", "docs", "hooks", "lib", "skills")):
+        bare = re.compile(r"(?:^|[` (\"*\[])/(" + names + r")\b(?![/-])")
+        kept = re.compile("|".join((
+            r"older(, pre-plugin)? `/next`",
+            r"before 2026-10-09 it was `/commit`",
+            r"An opt-in naming `/ship`, `/commit`,",
+            r"`/commit` integrated before this procedure moved to `/ship`",
+            r"`/review` for `/work:review`, `/polish` for `/work:polish`, `/ship` for `/work:ship`",
+            r"Before this plugin they were the user's own [^;]*;",
+        )))
+        files = list(sources(("agents", "bin", "docs", "hooks", "lib", "skills")))
+        with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as f:
+            files.append(("README.md", f.read()))
+        for rel, text in files:
             for line in text.splitlines():
-                if bare.search(line) and not any(k in line for k in kept):
+                if bare.search(kept.sub("", line)):
                     self.fail(f"{rel}: {line.strip()[:120]}")
 
     def test_reviewers_are_spawned_by_the_plugins_agent(self):
