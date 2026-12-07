@@ -28,14 +28,72 @@ def item(iid, state="todo", project="p", **kw):
     return Item(id=iid, title=iid.lower(), state=state, project=project, **kw)
 
 
-def check(projects, items, markers=(), mine=frozenset(), has_assignees=True, **kw):
+def check(projects, items, markers=(), mine=frozenset(), has_assignees=True, hierarchy=True,
+          **kw):
     return doctor.run(projects, items, list(markers), TODAY, timebox_days=7,
-                      has_assignees=has_assignees, mine=mine, **kw)
+                      has_assignees=has_assignees, mine=mine, hierarchy=hierarchy, **kw)
 
 
 def found(result, name=None):
     return [(f["check"], f["subject"]["id"]) for f in result["findings"]
             if name is None or f["check"] == name]
+
+
+class HierarchyTest(unittest.TestCase):
+    def test_a_parent_becomes_a_project(self):
+        result = check([now()], [item("A-1", "backlog", project=None, children=["A-2", "A-9"]),
+                                 item("A-2", parent="A-1")])
+        self.assertEqual(found(result), [("parent-item", "A-1")])
+        fix = result["findings"][0]["fix"]["decide"]
+        # Only the open child is moved; the closed one (A-9) is not listed to move.
+        self.assertIn("for each open item under it (A-2)", fix)
+        self.assertIn("`work-item edit <item> --project <project> --no-parent`", fix)
+        self.assertIn("`work-item move A-1 canceled`", fix)
+
+    def test_children_move_so_the_board_keeps_the_method(self):
+        result = check([now()], [item("A-1", "backlog", project=None, children=["A-2"]),
+                                 item("A-2", "todo", parent="A-1"),
+                                 item("A-3", "in_progress", assignee="me", parent="A-1")])
+        fix = result["findings"][0]["fix"]["decide"]
+        self.assertIn("for each open item under it (A-2)", fix)
+        self.assertIn("`work-item move <item> backlog` for a todo one", fix)
+        self.assertIn("A-3 is claimed", fix)
+        self.assertIn("promote the new project to now first", fix)
+
+    def test_a_parent_with_nothing_open_under_it_is_cancelled(self):
+        result = check([now()], [item("A-1", "backlog", project=None, children=["A-9"])])
+        fix = result["findings"][0]["fix"]["decide"]
+        self.assertNotIn("for each open item", fix)
+        self.assertIn("`work-item move A-1 canceled`", fix)
+
+    def test_parents_are_skipped_for_one_project(self):
+        result = check([now()], [item("A-1", children=["A-2"])], only_project=now())
+        self.assertEqual(found(result, "parent-item"), [])
+        self.assertIn("parent-item", result["skipped"])
+
+    def test_a_claimed_parent_is_finished_by_whoever_holds_it(self):
+        result = check([now()], [item("A-1", "in_progress", assignee="me", children=["A-2"])])
+        fix = result["findings"][0]["fix"]["decide"]
+        self.assertIn("in_progress itself", fix)
+        self.assertNotIn("canceled", fix)
+
+    def test_labels_are_removed_when_they_are_off(self):
+        result = check([now()], [item("A-1", labels=["export", "ui"])])
+        self.assertEqual(found(result), [("labels-off", "A-1")])
+        self.assertEqual(result["findings"][0]["fix"]["command"],
+                         ["work-item", "edit", "A-1", "--remove-label", "export",
+                          "--remove-label", "ui"])
+
+    def test_labels_allowed_are_a_persons_call(self):
+        result = check([now()], [item("A-1", labels=["export"])], labels_allowed=True)
+        self.assertEqual(found(result), [])
+        self.assertIn("labels-off", result["skipped"])
+        self.assertIn("parent-item", result["checked"])
+
+    def test_a_source_without_a_hierarchy_skips_both(self):
+        result = check([now()], [item("A-1", children=["A-2"], labels=["x"])], hierarchy=False)
+        self.assertEqual(found(result), [])
+        self.assertEqual(set(result["skipped"]), {"parent-item", "labels-off"})
 
 
 class CleanBoardTest(unittest.TestCase):
@@ -322,7 +380,9 @@ class FilesCliTest(unittest.TestCase):
         self.assertIn(("todo-not-ready", "W-1"), found(out))
         self.assertIn(("no-done-when", "p"), found(out))
         self.assertIn(("now-undated", "p"), found(out))
-        self.assertEqual(out["skipped"], {})
+        # A board of files has no parent items or labels to find.
+        self.assertEqual(out["skipped"], {c: "this backend has no parent items or labels"
+                                          for c in ("parent-item", "labels-off")})
         subjects = {f["check"]: f["subject"] for f in out["findings"]}
         self.assertTrue(subjects["todo-not-ready"]["path"].endswith(".md"))
         self.assertIn("W-1", os.path.basename(subjects["todo-not-ready"]["path"]))
@@ -351,8 +411,10 @@ class FilesCliTest(unittest.TestCase):
                     "--description-stdin", stdin=READY)
         code, out = support.cli(self.tree, "--format", "text", "doctor", "--project", "P")
         self.assertEqual(code, 0, out)
-        self.assertTrue(out.startswith("no findings\nskipped marker-stale: the repository's "
-                                       "markers are checked without --project\n"), out)
+        self.assertTrue(out.startswith("no findings\nskipped parent-item: this backend has no "
+                                       "parent items or labels\n"), out)
+        self.assertIn("skipped marker-stale: the repository's markers are checked without "
+                      "--project\n", out)
         support.cli(self.tree, "create", "--title", "Later", "--project", "P", "--state", "todo",
                     "--description-stdin", stdin="Not ready — placeholder\n")
         code, out = support.cli(self.tree, "--format", "text", "doctor", "--project", "P")
@@ -406,9 +468,30 @@ class LinearCliTest(LinearCase):
         code, out = self.run_cli("doctor")
         self.assertEqual(code, 0, out)
         self.assertEqual(found(out, "in-flight-unbound"), [("in-flight-unbound", "ENG-1")])
+        self.assertIn("parent-item", out["checked"])
         self.assertEqual([c for c, _ in found(out, "now-undated")], ["now-undated"])
         self.assertTrue(out["findings"][0]["subject"]["url"].startswith("https://"))
         self.assertEqual(out["notes"], {})
+
+    def test_parents_and_labels_on_linear(self):
+        self.fake.add_issue("Effort", state="Backlog", labels=["export", "ui"])
+        self.fake.add_issue("Slice", state="Backlog", parent="ENG-1")
+        code, out = self.run_cli("doctor")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(found(out, "parent-item"), [("parent-item", "ENG-1")])
+        self.assertEqual(found(out, "labels-off"), [("labels-off", "ENG-1")])
+        # The fix doctor names is one the CLI runs.
+        fix = next(f["fix"]["command"] for f in out["findings"] if f["check"] == "labels-off")
+        self.assertEqual(self.run_cli(*fix[1:])[0], 0)
+        self.assertEqual(found(self.run_cli("doctor")[1], "labels-off"), [])
+
+    def test_labels_allowed_in_the_binding_skip_their_check(self):
+        self.bind(method={"labels": True})
+        self.fake.add_issue("Effort", state="Backlog", labels=["export"])
+        code, out = self.run_cli("doctor")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(found(out, "labels-off"), [])
+        self.assertIn("labels-off", out["skipped"])
 
     def test_a_failed_read_of_your_items_is_never_cannot_tell(self):
         class Board:
@@ -419,6 +502,8 @@ class LinearCliTest(LinearCase):
 
             def list_projects(self):
                 return []
+
+            hierarchy = False
 
             def capabilities(self):
                 return {"supported": ["claim"]}

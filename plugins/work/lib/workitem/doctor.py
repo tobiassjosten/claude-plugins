@@ -5,8 +5,9 @@ tree's marker), the rule in docs/method.md it breaks, and its fix: either the
 exact command that repairs it, or what a person has to decide first. Nothing
 here applies a fix; `work-item doctor` reports, and a skill or the user acts.
 
-The checks read only what the CLI models. Parent items and labels are not
-modelled yet, so their rules are not checked here.
+The checks read only what the CLI models. Parent items and labels are read
+only from a source that has them (capabilities' "hierarchy"); elsewhere their
+checks are skipped, since such a board cannot hold either.
 
 The CLI reads the board and passes it in, so the item and project checks are
 tested on plain records. The marker checks also read each tree's git admin
@@ -24,7 +25,8 @@ from .model import IN_FLIGHT, NEEDS_PROJECT, OPEN_PROJECT
 SECTIONS = ("Context", "Acceptance Criteria", "Definition of Done")
 
 ITEM_CHECKS = ("needs-project", "todo-outside-active", "placeholder-queued",
-               "in-flight-outside-now", "todo-not-ready", "in-flight-unassigned")
+               "in-flight-outside-now", "todo-not-ready", "in-flight-unassigned",
+               "parent-item", "labels-off")
 PROJECT_CHECKS = ("no-done-when", "now-undated", "now-overrun", "now-too-long",
                   "now-finished", "closed-with-open-items")
 MARKER_CHECKS = ("marker-stale", "marker-duplicate", "marker-gone-tree", "in-flight-unbound")
@@ -37,6 +39,8 @@ RULES = {
     "in-flight-outside-now": "method.md § Working and closing a project",
     "todo-not-ready": "method.md § Definition of Ready",
     "in-flight-unassigned": "method.md § The lifecycle",
+    "parent-item": "method.md § One project per effort, never a parent item",
+    "labels-off": "method.md § Project status is the roadmap",
     "no-done-when": "method.md § A project is a finite bet",
     "now-undated": "method.md § Project status is the roadmap",
     "now-overrun": "method.md § A project is a finite bet",
@@ -106,8 +110,15 @@ def _project_of(item, projects):
     return None
 
 
-def _item_findings(items, projects, has_assignees):
+def _item_findings(items, projects, has_assignees, hierarchy=False, labels_allowed=False,
+                   parents=True):
     out = []
+    # The open items under each parent, from the children's own `parent`: a
+    # parent's own list holds only the first of them.
+    under = {}
+    for i in items:
+        if i.parent:
+            under.setdefault(i.parent, []).append(i)
     for item in items:
         project = _project_of(item, projects) if item.project else None
         status = project.status if project else None
@@ -155,7 +166,53 @@ def _item_findings(items, projects, has_assignees):
             out.append(_finding("in-flight-unassigned", subject,
                                 f"{item.state} with no assignee",
                                 _decide(f"who holds it: claim it, or `work-item release {item.id}`")))
+
+        if hierarchy and parents and item.children:
+            out.append(_finding("parent-item", subject,
+                                # The source may read only the first of its
+                                # children, so no count is claimed.
+                                "a parent; its children include " + ", ".join(item.children),
+                                _parent_fix(item, under.get(item.id, []))))
+
+        if hierarchy and item.labels and not labels_allowed:
+            argv = ["work-item", "edit", item.id]
+            for name in item.labels:
+                argv += ["--remove-label", name]
+            out.append(_finding("labels-off", subject,
+                                "labelled " + ", ".join(item.labels) + ", with labels off",
+                                _command(*argv)))
     return out
+
+
+def _parent_fix(item, children):
+    """What turning a parent into a project takes: its name, status and
+    done-when are a person's choices, so the fix is a decision that names the
+    commands, not one command. `children` are the open items under it, each
+    moved so the board keeps the method: a new project is later or next, so a
+    todo item in a later one goes back to the backlog, and a claimed one cannot
+    move into either until the project is promoted to now."""
+    steps = ("make it a project: `work-item project create --name <name> --status "
+             "later|next --done-when <text> --description-stdin` with its shared context")
+    free = [c.id for c in children if c.state not in IN_FLIGHT]
+    claimed = [c.id for c in children if c.state in IN_FLIGHT]
+    if free:
+        steps += (", then for each open item under it (" + ", ".join(free) + ") `work-item "
+                  "edit <item> --project <project> --no-parent`, and in a later project "
+                  "`work-item move <item> backlog` for a todo one")
+    if claimed:
+        steps += ("; " + ", ".join(claimed) + " " + ("is" if len(claimed) == 1 else "are")
+                  + " claimed, and a later or next project cannot hold a claimed item: "
+                  "promote the new project to now first (/work:groom), or leave "
+                  + ("it" if len(claimed) == 1 else "them") + " under the parent until done")
+    if item.state in IN_FLIGHT:
+        steps += (f"; it is {item.state} itself, so whoever holds it finishes or releases it "
+                  "before it is closed")
+    else:
+        steps += (f"; once nothing open is left under it (check its children in the tracker "
+                  f"itself, other teams' included: `work-item get {item.id}` may show only the "
+                  f"first of them), `work-item comment {item.id}` naming the project and "
+                  f"`work-item move {item.id} canceled`")
+    return _decide(steps)
 
 
 def _project_findings(projects, items, today, timebox_days):
@@ -262,7 +319,8 @@ def _marker_findings(markers, items, mine, this_tree, check_other_trees):
 
 
 def run(projects, items, markers, today, timebox_days, has_assignees, mine,
-        this_tree=None, check_other_trees=True, only_project=None):
+        this_tree=None, check_other_trees=True, only_project=None, hierarchy=False,
+        labels_allowed=False):
     """{"findings": [...], "checked": [...], "skipped": {check: why},
     "notes": {check: how it was narrowed}}.
 
@@ -271,12 +329,25 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
     when the backend cannot say. `check_other_trees` is false for a source kept
     in the repository, where another tree's item may live only on its branch.
     `only_project` narrows the item and project checks to one project, and
-    skips the marker checks, which are about the whole repository.
+    skips the marker checks, which are about the whole repository. `hierarchy`
+    says the source has parent items and labels; `labels_allowed` is the
+    binding's `method.labels`.
     """
     skipped = {}
     if not has_assignees:
         skipped["in-flight-unassigned"] = "this backend records no assignee"
+    if not hierarchy:
+        for check in ("parent-item", "labels-off"):
+            skipped[check] = "this backend has no parent items or labels"
+    elif labels_allowed:
+        skipped["labels-off"] = ("labels are allowed here; telling a grouping label from "
+                                 "another is a person's call")
     if only_project is not None:
+        if hierarchy:
+            # A parent's open items may sit outside the project, so its fix
+            # could not name them all.
+            skipped["parent-item"] = ("a parent's items may sit outside the project; run "
+                                      "doctor without --project")
         projects = [only_project]
         items = [i for i in items if i.project in (only_project.id, only_project.name)]
         for check in MARKER_CHECKS:
@@ -288,7 +359,8 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
         notes["marker-stale"] = ("judged for this tree's marker only: each tree sees its own "
                                  "branch's copy of the source, so run doctor in the others")
 
-    findings = (_item_findings(items, projects, has_assignees)
+    findings = (_item_findings(items, projects, has_assignees, hierarchy=hierarchy,
+                               labels_allowed=labels_allowed, parents=only_project is None)
                 + _project_findings(projects, items, today, timebox_days))
     if only_project is None:
         findings += _marker_findings(markers, items, mine, this_tree, check_other_trees)
