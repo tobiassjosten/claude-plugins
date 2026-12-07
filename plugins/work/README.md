@@ -18,6 +18,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 |---|---|
 | `/work:next [id \| project \| text]` | Pick the next work item — this tree's own, in-flight work of yours left without a tree, or the top of the queue — or the one named; enter its tree, plan it, and on approval claim, bind and implement it, ending with the handoff to review. |
 | `/work:forge [id \| project \| text]` | Pick, plan and implement an item through `/work:next`, harden it with `/work:polish`, and hand it to review, uncommitted. Given a project, forge its ready items in parallel, one tree each, behind one plan gate, and close the project once its done-when holds. |
+| `/work:mill <id> …` | Run each item in turn from plan to pushed commit — `/work:next`, verification to green, `/work:ship now` — with no review. For items whose plan is the review. |
 | `/work:adhoc <what>` | Put this tree in ad hoc mode (below). |
 | `/work:review` | Review everything not yet published, then fix the findings you pick, by class, and check the fixes. |
 | `/work:polish [N [M]] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review. |
@@ -132,6 +133,8 @@ segment=$([ -x "$work_status" ] && "$work_status" --dir "$cwd")
 ```
 
 `/work:ship` likewise pre-approves `work-item comment` and `work-item move`, so the note it posts and the move to done reach the tracker without a prompt once its gates have passed.
+
+`/work:mill` pre-approves more, so that each item's plan is the one prompt it raises: the tracker writes `work-item claim`, `tick`, `release`, `move` and `comment`, and the git writes `commit`, `merge --ff-only`, `worktree remove` and `stash push`, among the rest of `/work:ship`'s and `/work:commit`'s grants. It grants no `integrate` call, so a landing's hook still prompts. Keep any of these as `ask` rules to be prompted for them anyway.
 
 ## State
 
