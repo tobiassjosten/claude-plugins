@@ -42,8 +42,9 @@ def parser():
     p.add_argument("--format", choices=("json", "text"), default="json")
     sub = p.add_subparsers(dest="verb", required=True)
 
-    cfg = sub.add_parser("config", help="show or validate .claude/work-item-source.json")
-    cfg.add_argument("action", choices=("show", "validate"))
+    cfg = sub.add_parser("config", help="show or validate .claude/work-item-source.json, "
+                                        "or compare its setup with the plugin's")
+    cfg.add_argument("action", choices=("show", "validate", "setup"))
 
     sub.add_parser("capabilities", help="what this backend supports, and what it does instead")
     sub.add_parser("whoami", help="the current user, as the tracker knows them")
@@ -73,6 +74,10 @@ def parser():
     group.add_argument("--project")
     group.add_argument("--no-project", action="store_true")
     edit.add_argument("--description-stdin", action="store_true")
+    edit.add_argument("--no-parent", action="store_true",
+                      help="take the item out of its parent (a source with a hierarchy)")
+    edit.add_argument("--remove-label", action="append", default=[], metavar="NAME",
+                      help="remove a label by name; repeat for several")
 
     move = sub.add_parser("move", help="change an item's state and read it back")
     move.add_argument("id")
@@ -140,7 +145,7 @@ def _load(tree):
     try:
         return configmod.load(tree)
     except FileNotFoundError:
-        raise Usage(f"no {configmod.PATH} in {tree}; the work plugin's session start walks you through setting one up")
+        raise Usage(f"no {configmod.PATH} in {tree}; /work:migrate sets one up")
     except ValueError as e:
         raise Usage(f"{configmod.PATH} is invalid: {e}")
 
@@ -159,6 +164,8 @@ def run(args):
             if errors:
                 raise Usage("invalid: " + "; ".join(errors))
             return {"valid": True, "path": configmod.PATH}
+        if args.action == "setup":
+            return {"recorded": _load(tree).setup, "current": configmod.SETUP}
         return _load(tree).to_dict()
 
     cfg = _load(tree)
@@ -184,10 +191,19 @@ def run(args):
                                    project=args.project, blocked_by=args.blocked_by).to_dict()
     if v == "edit":
         description = _stdin() if args.description_stdin else None
-        if args.title is None and args.project is None and not args.no_project and description is None:
-            raise Usage("nothing to change: pass --title, --project, --no-project or --description-stdin")
+        if (args.title is None and args.project is None and not args.no_project
+                and description is None and not args.no_parent and not args.remove_label):
+            raise Usage("nothing to change: pass --title, --project, --no-project, "
+                        "--description-stdin, --no-parent or --remove-label")
+        hierarchy = {}
+        if args.no_parent or args.remove_label:
+            if not backend.hierarchy:
+                raise Unsupported(f"{backend.name} has no parent items or labels",
+                                  instead=backend.NO_HIERARCHY)
+            hierarchy = {"clear_parent": args.no_parent, "remove_labels": args.remove_label}
         return backend.edit_item(args.id, title=args.title, project=args.project,
-                                 clear_project=args.no_project, description=description).to_dict()
+                                 clear_project=args.no_project, description=description,
+                                 **hierarchy).to_dict()
     if v == "move":
         return backend.move(args.id, args.state)
     if v == "claim":
@@ -256,7 +272,8 @@ def _doctor(backend, cfg, tree, project):
         # A source kept in the repository shows each tree its own branch's
         # items, so another tree's marker may name one this tree cannot see.
         check_other_trees=not backend.in_repository,
-        only_project=only)
+        only_project=only, hierarchy=backend.hierarchy,
+        labels_allowed=cfg.method.get("labels", False))
 
 
 def _doctor_text(result):

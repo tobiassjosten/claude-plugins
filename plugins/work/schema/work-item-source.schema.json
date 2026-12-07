@@ -9,6 +9,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "version": { "const": 1 },
+    "setup": { "type": "integer", "minimum": 0, "default": 0, "description": "The plugin setup this project was last checked against by /work:migrate, which writes it; session start suggests /work:migrate while it is behind the plugin's." },
     "backend": { "enum": ["linear", "jira", "backlog", "todo", "files"] },
     "linear": {
       "type": "object",

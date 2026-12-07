@@ -17,12 +17,17 @@ from .model import ITEM_STATES, PROJECT_STATES
 
 PATH = os.path.join(".claude", "work-item-source.json")
 VERSION = 1
+# The setup /work:migrate brings a project to. A binding records the one it
+# was last checked against (`setup`, 0 when absent), and session start suggests
+# /work:migrate while it is behind. Raise it only when /work:migrate gains a
+# check, so that a release which changes nothing it checks does not nag.
+SETUP = 1
 
 BACKENDS = ("linear", "jira", "backlog", "todo", "files")
 # Trackers whose state names are the team's own: the config must name them all.
 NAMED_STATES = ("linear", "jira")
 
-TOP_KEYS = {"$schema", "version", "backend", "states", "project_states", "method",
+TOP_KEYS = {"$schema", "version", "setup", "backend", "states", "project_states", "method",
             "verification", *BACKENDS}
 
 BACKEND_KEYS = {
@@ -69,6 +74,7 @@ class Config:
         self.method = dict(METHOD_DEFAULTS, **(data.get("method") or {}))
         self.states = data.get("states") or {}
         self.project_states = data.get("project_states") or {}
+        self.setup = data.get("setup", 0)
 
     def to_dict(self):
         out = dict(self.data)
@@ -126,6 +132,9 @@ def validate(data):
             errors.append(f"{key}: unknown key")
     if data.get("version") != VERSION:
         errors.append(f"version: must be {VERSION}")
+    setup = data.get("setup", 0)
+    if isinstance(setup, bool) or not isinstance(setup, int) or setup < 0:
+        errors.append("setup: must be a whole number, 0 or more")
     backend = data.get("backend")
     if backend not in BACKENDS:
         errors.append(f"backend: must be one of {', '.join(BACKENDS)}")

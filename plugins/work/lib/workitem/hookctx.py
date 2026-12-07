@@ -107,7 +107,21 @@ def setup_hint(tree):
     seen = f" Tracker signals in the repository: {'; '.join(found)}." if found else ""
     return (f"This project has no work-item binding ({configmod.PATH}), so the work method is off "
             f"here; /work:review, /work:polish, /work:commit and /work:ship work regardless.{seen} "
-            f"Set one up only when the user asks, by {ROOT}/docs/setup.md.")
+            f"Set one up only when the user asks: /work:migrate, which they run, does it by "
+            f"{ROOT}/docs/setup.md.")
+
+
+def setup_behind(cfg):
+    """One line while the binding was last checked against an older setup than
+    the plugin's, or none: /work:migrate brings the project current, and only
+    the user runs it."""
+    if cfg.setup >= configmod.SETUP:
+        return ""
+    checked = (f"was last checked against setup {cfg.setup}" if cfg.setup
+               else "has not been checked by /work:migrate yet")
+    return (f"This project's work setup {checked}; the work plugin is at setup "
+            f"{configmod.SETUP}. Suggest /work:migrate, which the user runs, to bring its board "
+            "and rules in line with the plugin.")
 
 
 def unbound_marker(tree):
@@ -328,9 +342,10 @@ def session_start(payload):
             cfg = configmod.load(tree)
         except ValueError as e:
             parts = [f"The work plugin's {configmod.PATH} is invalid: {one_line(e)}. The board cannot be "
-                     "read until it is fixed; fix it first and confirm with `work-item config validate`."]
+                     "read until it is fixed; fix it first, or suggest /work:migrate, which the user runs, "
+                     "and confirm with `work-item config validate`."]
         else:
-            parts = [rules(cfg) + "\n## Now\n\n" + status(cfg, tree)]
+            parts = [rules(cfg) + "\n## Now\n\n" + status(cfg, tree), setup_behind(cfg)]
     lister.join(TREES_TIMEOUT)
     parts.extend(listing)
     return "\n\n".join(part for part in parts if part)

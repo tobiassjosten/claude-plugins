@@ -7,7 +7,7 @@ from unittest import mock
 
 import support
 from support import cli, hook
-from workitem import hookctx
+from workitem import config, hookctx
 from workitem.errors import BackendError, CredentialMissing, CredentialRejected, Unsupported
 
 
@@ -33,6 +33,7 @@ class SessionStartTest(unittest.TestCase):
         for signal in ("a TODO.md", "a Backlog.md board", "a linear server in .mcp.json", "CLAUDE.md mentions Jira"):
             self.assertIn(signal, text)
         self.assertIn(os.path.join(support.PLUGIN, "docs", "setup.md"), text)
+        self.assertIn("/work:migrate", text)
         self.assertEqual(text.count("\n"), 0, "one line, not a brief")
 
     def test_no_binding_without_signals(self):
@@ -109,6 +110,17 @@ class SessionStartTest(unittest.TestCase):
         self.assertIn(support.PLUGIN, text)  # {root} resolved to the plugin
         self.assertNotIn("{backend}", text)
         self.assertIn("Nothing is in flight for you", text)
+
+    def test_a_binding_behind_the_plugins_setup_suggests_migrate(self):
+        self.repo.configure("files")
+        _, text = self.start()
+        self.assertIn("has not been checked by /work:migrate yet", text)
+        self.assertIn("/work:migrate", text)
+        self.repo.write(self.repo.main, ".claude/work-item-source.json",
+                        json.dumps({"version": 1, "backend": "files", "setup": config.SETUP}))
+        _, text = self.start()
+        self.assertNotIn("/work:migrate", text)
+        self.assertIn("## Now", text)
 
     def test_this_trees_item_and_others_in_flight(self):
         self.repo.configure("files")

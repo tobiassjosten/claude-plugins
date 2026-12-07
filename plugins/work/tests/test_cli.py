@@ -5,7 +5,7 @@ import unittest
 
 import support
 from support import cli
-from workitem import errors
+from workitem import config, errors
 
 
 class CliTest(unittest.TestCase):
@@ -29,6 +29,30 @@ class CliTest(unittest.TestCase):
         code, body = cli(self.repo.main, "config", "validate")
         self.assertEqual(code, errors.USAGE)
         self.assertIn("linear: required", body["message"])
+
+    def test_a_source_without_a_hierarchy_refuses_its_edits(self):
+        self.repo.configure("files")
+        _, item = cli(self.repo.main, "create", "--title", "Plain", "--state", "backlog")
+        self.assertFalse(cli(self.repo.main, "capabilities")[1]["hierarchy"])
+        for flag in (["--no-parent"], ["--remove-label", "export"]):
+            code, body = cli(self.repo.main, "edit", item["id"], *flag)
+            self.assertEqual(code, errors.UNSUPPORTED)
+            self.assertIn("no parent items or labels", body["instead"])
+
+    def test_config_setup_compares_the_binding_with_the_plugin(self):
+        self.repo.configure("files")
+        self.assertEqual(cli(self.repo.main, "config", "setup"),
+                         (0, {"recorded": 0, "current": config.SETUP}))
+        self.repo.write(self.repo.main, ".claude/work-item-source.json",
+                        json.dumps({"version": 1, "backend": "files", "setup": config.SETUP}))
+        self.assertEqual(cli(self.repo.main, "config", "validate")[0], 0)
+        self.assertEqual(cli(self.repo.main, "config", "setup")[1]["recorded"], config.SETUP)
+        for bad in (-1, "1", True):
+            self.repo.write(self.repo.main, ".claude/work-item-source.json",
+                            json.dumps({"version": 1, "backend": "files", "setup": bad}))
+            code, body = cli(self.repo.main, "config", "validate")
+            self.assertEqual(code, errors.USAGE, bad)
+            self.assertIn("setup: must be a whole number", body["message"])
 
     def test_config_show_fills_defaults(self):
         self.repo.configure("todo")
