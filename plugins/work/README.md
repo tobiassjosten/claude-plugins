@@ -17,6 +17,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | Command | |
 |---|---|
 | `/work:next [id \| project \| text]` | Pick the next work item — this tree's own, in-flight work of yours left without a tree, or the top of the queue — or the one named; enter its tree, plan it, and on approval claim, bind and implement it, ending with the handoff to review. |
+| `/work:forge [id \| project \| text]` | Pick, plan and implement an item through `/work:next`, harden it with `/work:polish`, and hand it to review, uncommitted. Given a project, forge its ready items in parallel, one tree each, behind one plan gate, and close the project once its done-when holds. |
 | `/work:adhoc <what>` | Put this tree in ad hoc mode (below). |
 | `/work:review` | Review everything not yet published, then fix the findings you pick, by class, and check the fixes. |
 | `/work:polish [N [M]] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review. |

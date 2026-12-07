@@ -103,6 +103,8 @@ Enter plan mode and plan the item (`docs/method.md` § *2. Plan*). The item stay
 4. **The implementation.** Work outside the acceptance criteria goes back to the user rather than into the item (`docs/method.md` § *3. Implement*).
 5. **The handoff to review** (`docs/method.md` § *4. Review*): verify each acceptance criterion and Definition of Done box with objective evidence and tick it (`work-item tick <id> <box>`); post a review summary (`work-item comment <id>`: what changed, how it was verified, where to look) unless `comment` is unsupported; and `work-item move <id> in_review`, unless `unsupported_states` lists `in_review` — there it stays as it is. Then present the summary and stop. **Never move it to done**: that is `/work:ship`'s, once the change is on the default branch, and it resolves the item from the marker this plan binds.
 
+A skill that follows this one changes only the end of the plan: `/work:forge` puts its review (`/work:polish`) between the implementation and the handoff, and `/work:mill` reduces the handoff to the ticks, since `/work:ship now` finishes the item.
+
 The plan gate (`ExitPlanMode`) checks that a plan for an item claims it where the source supports claiming and binds the tree; it looks for `work-item claim` and `task-marker set` in the plan, so write those commands out.
 
 ## 8. Implement

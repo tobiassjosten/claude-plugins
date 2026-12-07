@@ -192,6 +192,33 @@ class PlanGateTest(unittest.TestCase):
         self.assertNotIn("W-1", reason)
         self.assertNotIn("W-3", reason)
 
+    def test_a_project_wave_plan_passes_with_each_items_own_steps(self):
+        # The shape /work:forge drafts: the wave and the project's promotion
+        # first, then one section per item, each claiming and binding its own.
+        def section(iid, title):
+            return (f"## {iid} {title}\n\n1. Preparing: `.claude/workspace/provision run` in "
+                    f"`.claude/worktrees/{iid}`.\n2. `work-item claim {iid}`, the plan as "
+                    f"`work-item comment {iid}`, then `task-marker set --source files --id {iid} "
+                    f"--title '{title}'` in its tree.\n3. Implement.\n4. `/work:polish`.\n"
+                    f"5. Tick, summarise, `work-item move {iid} in_review`.\n\n")
+        text = ("# Wave for P\n\nTwo items, one tree each, in parallel through /work:polish.\n\n"
+                "Promotion: `work-item project edit p --start 2026-12-06 --target 2026-12-13`, "
+                "`work-item project move p now`.\n\n"
+                + section("W-1", "First") + section("W-2", "Second"))
+        self.assertIsNone(self.plan(text))
+        reason = self.plan(text.replace("task-marker set --source files --id W-2", "bind W-2"))[
+            "hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("W-2: the bind", reason)
+        self.assertNotIn("W-1", reason)
+        # From a main checkout bound to an item worked in place, the bound id's
+        # section needs no steps of its own, and every other one is checked.
+        self.repo.mark(self.repo.main, "W-9", "Bound")
+        bound = text + "## W-9 Bound\n\nFinish it here.\n"
+        self.assertIsNone(self.plan(bound))
+        reason = self.plan(bound.replace("task-marker set --source files --id W-2", "bind W-2"))[
+            "hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("W-2: the bind", reason)
+
     def test_passes(self):
         self.assertIsNone(self.plan("Groom the board.\n\nNo work item applies."))
         self.assertIsNone(self.plan("Groom the board.\n\n**No work item applies.**\n"))
