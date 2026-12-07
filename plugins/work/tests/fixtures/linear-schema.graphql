@@ -897,3 +897,30 @@ enum PaginationOrderBy {
   createdAt
   updatedAt
 }
+
+type IssueLabel {
+  archivedAt: DateTime
+  children(after: String before: String filter: IssueLabelFilter first: Int includeArchived: Boolean last: Int orderBy: PaginationOrderBy): IssueLabelConnection!
+  color: String!
+  createdAt: DateTime!
+  creator: User
+  description: String
+  groupType: LabelGroupType
+  id: ID!
+  inheritedFrom: IssueLabel
+  isGroup: Boolean!
+  issues(after: String before: String filter: IssueFilter first: Int includeArchived: Boolean last: Int orderBy: PaginationOrderBy): IssueConnection!
+  lastAppliedAt: DateTime
+  name: String!
+  organization: Organization!
+  parent: IssueLabel
+  retiredBy: User
+  team: Team
+  updatedAt: DateTime!
+}
+
+type IssueLabelConnection {
+  edges: [IssueLabelEdge!]!
+  nodes: [IssueLabel!]!
+  pageInfo: PageInfo!
+}

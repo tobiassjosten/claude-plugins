@@ -199,6 +199,39 @@ class ItemsTest(LinearCase):
         self.ok("move", "ENG-1", "todo")
         self.assertEqual(self.run_cli("edit", "ENG-1", "--no-project")[0], errors.USAGE)
 
+    def test_parents_children_and_labels(self):
+        self.fake.add_issue("Export effort", labels=["export", "billing"])
+        self.fake.add_issue("Core model", parent="ENG-1")
+        self.fake.add_issue("Endpoint", state="Done", parent="ENG-1")
+        parent = self.ok("get", "ENG-1")
+        self.assertEqual(parent["children"], ["ENG-2", "ENG-3"])
+        self.assertEqual(parent["labels"], ["export", "billing"])
+        self.assertNotIn("parent", parent)
+        child = self.ok("list", "--state", "todo")[1]
+        self.assertEqual((child["id"], child["parent"]), ("ENG-2", "ENG-1"))
+        self.assertNotIn("labels", child)
+        self.assertTrue(self.ok("capabilities")["hierarchy"])
+
+    def test_edit_takes_an_item_out_of_its_parent_and_labels(self):
+        self.fake.add_issue("Export effort", labels=["export", "billing"])
+        self.fake.add_issue("Core model", parent="ENG-1")
+        self.assertNotIn("parent", self.ok("edit", "ENG-2", "--no-parent"))
+        self.assertIsNone(self.fake.issue("ENG-2")["parentId"])
+        # The parent fix's own step: into a project and out of the parent at once.
+        self.fake.add_issue("Endpoint", state="Backlog", parent="ENG-1")
+        item = self.ok("edit", "ENG-3", "--project", "Billing export", "--no-parent")
+        self.assertEqual(item["project"], "Billing export")
+        self.assertNotIn("parent", item)
+        item = self.ok("edit", "ENG-1", "--remove-label", "export")
+        self.assertEqual(item["labels"], ["billing"])
+        self.assertNotIn("labels", self.ok("edit", "ENG-1", "--remove-label", "billing"))
+        # A label the item does not carry is refused before anything is sent.
+        before = len(self.fake.calls)
+        code, body = self.run_cli("edit", "ENG-1", "--remove-label", "export")
+        self.assertEqual(code, errors.USAGE)
+        self.assertIn("no label export", body["message"])
+        self.assertNotIn("WorkItemUpdateIssue", [op for op, _ in self.fake.calls[before:]])
+
     def test_comments_and_editing_the_plan(self):
         self.fake.add_issue("Add endpoint", project=self.billing)
         plan = self.ok("comment", "ENG-1", stdin="Plan: v1")
@@ -266,6 +299,19 @@ class ItemsTest(LinearCase):
         self.fake.block("ENG-2", "ENG-1")
         self.assertEqual(self.ok("get", "ENG-2")["state"], "done")
         self.assertNotIn("blocked_by", self.ok("get", "ENG-1"))
+
+    def test_a_parent_of_many_reads_and_too_many_labels_are_refused(self):
+        # Children are read only to tell a parent, so a big one still reads.
+        self.fake.add_issue("Epic")
+        for n in range(51):
+            self.fake.add_issue(f"Slice {n}", parent="ENG-1")
+        self.assertEqual(len(self.ok("get", "ENG-1")["children"]), 50)
+        self.assertEqual(len(self.ok("list")), 52)
+        # Labels are read whole, since their fix removes every one.
+        self.fake.add_issue("Labelled", labels=[f"l{n}" for n in range(51)])
+        code, body = self.run_cli("get", "ENG-53")
+        self.assertEqual(code, errors.BACKEND)
+        self.assertIn("more labels", body["message"])
 
     def test_too_many_relations_are_refused_rather_than_cut(self):
         self.fake.add_issue("Blocked", project=self.billing)

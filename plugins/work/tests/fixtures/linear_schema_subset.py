@@ -32,6 +32,7 @@ TYPES = [
     "IssueCreateInput", "IssueUpdateInput", "IssueRelationCreateInput", "ProjectCreateInput",
     "ProjectUpdateInput", "CommentCreateInput", "CommentUpdateInput",
     "IssueRelationType", "ProjectStatusType", "PaginationOrderBy",
+    "IssueLabel", "IssueLabelConnection",
 ]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linear-schema.graphql")
 

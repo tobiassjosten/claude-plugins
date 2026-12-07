@@ -33,6 +33,13 @@ class Item:
     # The item's unresolved blockers only: a blocker done or canceled, or gone
     # from a source that removes resolved items, is left out.
     blocked_by: List[str] = field(default_factory=list)
+    # Only a source with a hierarchy (capabilities' "hierarchy") fills these
+    # three: the method has no parent items and no topic labels, so they are
+    # read to find the ones a board still holds. `children` may be only the
+    # first of them: enough to tell a parent, while each child names its own.
+    parent: Optional[str] = None
+    children: List[str] = field(default_factory=list)
+    labels: List[str] = field(default_factory=list)
     created: Optional[str] = None
     assignee: Optional[str] = None
     description: str = ""

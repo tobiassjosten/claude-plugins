@@ -65,7 +65,10 @@ ISSUE = """id identifier title description url createdAt
     inverseRelations(first: 50) {
       nodes { id type issue { identifier state { name type } } }
       pageInfo { hasNextPage }
-    }"""
+    }
+    parent { identifier }
+    children(first: 50) { nodes { identifier } }
+    labels(first: 50) { nodes { id name } pageInfo { hasNextPage } }"""
 
 COMMENT = "id body createdAt user { name displayName }"
 
@@ -164,6 +167,7 @@ def _comment(node):
 class LinearBackend(Backend):
     name = "linear"
     INSTEAD = {}
+    hierarchy = True
     timeout = 10
 
     def __init__(self, config, transport=None):
@@ -311,12 +315,21 @@ query WorkItemViewer { viewer { id name displayName } }""")["viewer"]
         blocked = [r["issue"]["identifier"] for r in _nodes(relations)
                    if r.get("type") == "blocks" and r.get("issue")
                    and self._item_state(r["issue"].get("state")) not in RESOLVED]
+        # Children are read only to tell a parent: the first 50 say so, and
+        # doctor finds the open ones by their own `parent`. Labels are read
+        # whole, since their fix removes every one.
+        if ((node.get("labels") or {}).get("pageInfo") or {}).get("hasNextPage"):
+            raise BackendError(f"{node['identifier']} has more labels than one read holds; "
+                               "they are refused rather than cut short")
         return Item(
             id=node["identifier"],
             title=node.get("title") or "",
             state=self._item_state(node.get("state")),
             project=(node.get("project") or {}).get("name"),
             blocked_by=blocked,
+            parent=(node.get("parent") or {}).get("identifier"),
+            children=[c["identifier"] for c in _nodes(node.get("children") or {})],
+            labels=[label["name"] for label in _nodes(node.get("labels") or {})],
             created=node.get("createdAt"),
             assignee=_person(node.get("assignee")),
             description=node.get("description") or "",
@@ -466,10 +479,21 @@ mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
                 raise NotFound(f"no Linear issue {item_id}")
             raise
 
-    def edit_item(self, item_id, title=None, project=None, clear_project=False, description=None):
+    def edit_item(self, item_id, title=None, project=None, clear_project=False, description=None,
+                  clear_parent=False, remove_labels=()):
         change = {}
         if title is not None:
             change["title"] = self._check_title(title)
+        if remove_labels:
+            # By name, as get shows them: the ids are the issue's own labels'.
+            ids = {label["name"]: label["id"]
+                   for label in _nodes(self._issue(item_id).get("labels") or {})}
+            missing = [name for name in remove_labels if name not in ids]
+            if missing:
+                raise Usage(f"{item_id} has no label {', '.join(missing)}")
+            change["removedLabelIds"] = [ids[name] for name in remove_labels]
+        if clear_parent:
+            change["parentId"] = None
         if clear_project:
             if self.get_item(item_id).state in NEEDS_PROJECT:
                 raise Usage("a queued or worked item belongs to a project; move it to backlog first")

@@ -65,6 +65,7 @@ class FakeLinear:
         self.ignore_state_changes = False
         self.refuse = set()
         self.refuse_blockers = set()
+        self.labels = {}
 
     # -- seeding ------------------------------------------------------------------
 
@@ -90,7 +91,7 @@ class FakeLinear:
         return self.projects[uuid]
 
     def add_issue(self, title, state="Todo", project=None, description="", assignee=None,
-                  created=None, team=None):
+                  created=None, team=None, parent=None, labels=()):
         uuid = self._uuid("issue")
         number = len(self.issues) + 1
         self.issues[uuid] = {
@@ -98,8 +99,19 @@ class FakeLinear:
             "stateId": self.state(state)["id"], "projectId": project["id"] if project else None,
             "assigneeId": assignee, "createdAt": created or f"2026-11-{number:02d}T09:00:00.000Z",
             "teamId": team or self.team["id"],
+            "parentId": self._find(parent)["id"] if parent else None,
+            "labelIds": [self.label(name)["id"] for name in labels],
         }
         return self.identifier(self.issues[uuid])
+
+    def label(self, name):
+        """The workspace label called `name`, made on first use."""
+        for label in self.labels.values():
+            if label["name"] == name:
+                return label
+        uuid = self._uuid("label")
+        self.labels[uuid] = {"id": uuid, "name": name}
+        return self.labels[uuid]
 
     def _team_of(self, issue):
         return next(t for t in [self.team, *self.extra_teams] if t["id"] == issue["teamId"])
@@ -140,7 +152,8 @@ class FakeLinear:
 
     def _issue(self, issue):
         out = {k: v for k, v in issue.items()
-               if k not in ("stateId", "projectId", "assigneeId", "number", "teamId")}
+               if k not in ("stateId", "projectId", "assigneeId", "number", "teamId",
+                            "parentId", "labelIds")}
         out["identifier"] = self.identifier(issue)
         out["url"] = f"https://linear.app/fake/issue/{out['identifier'].lower()}"
         out["state"] = self._state(issue["stateId"])
@@ -153,6 +166,13 @@ class FakeLinear:
              if c.get("issueId") == issue["id"]], args)
         out["inverseRelations"] = lambda args: connection(
             [self._relation(r) for r in self.relations.values() if r["relatedIssueId"] == issue["id"]], args)
+        # Lazy, like the connections: a parent's view holds its children's.
+        out["parent"] = lambda args: (self._issue(self.issues[issue["parentId"]])
+                                      if issue["parentId"] else None)
+        out["children"] = lambda args: connection(
+            [self._issue(c) for c in self.issues.values() if c["parentId"] == issue["id"]], args)
+        out["labels"] = lambda args: connection(
+            [dict(self.labels[uuid]) for uuid in issue["labelIds"]], args)
         return out
 
     def _relation(self, relation):
@@ -304,6 +324,15 @@ class FakeLinear:
                 if value is not None and value not in self.projects:
                     raise Failure("Entity not found: Project")
                 issue["projectId"] = value
+            elif key == "parentId":
+                if value is not None:
+                    self._find(value)
+                issue["parentId"] = value
+            elif key == "removedLabelIds":
+                for uuid in value:
+                    if uuid not in issue["labelIds"]:
+                        raise Failure("Entity not found: IssueLabel")
+                issue["labelIds"] = [u for u in issue["labelIds"] if u not in value]
             elif key in ("title", "description", "assigneeId"):
                 issue[key] = value
 

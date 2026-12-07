@@ -34,6 +34,11 @@ class Backend:
     # Seconds a blocking network operation may take, for a backend that talks
     # to a tracker; the file backends ignore it.
     timeout = None
+    # Whether the source has parent items and labels, which the method does
+    # without: a backend that has them reads them, so doctor can find the ones
+    # a board still holds, and `edit` can undo them.
+    hierarchy = False
+    NO_HIERARCHY = "this source has no parent items or labels, so there is none to undo"
 
     def __init__(self, config):
         self.config = config
@@ -55,6 +60,7 @@ class Backend:
             "in_repository": self.in_repository,
             "supported": [v for v in VERBS if v not in self.INSTEAD],
             "unsupported": {v: self.INSTEAD[v] for v in VERBS if v in self.INSTEAD},
+            "hierarchy": self.hierarchy,
         }
 
     # -- primitives a backend overrides --------------------------------------
@@ -74,7 +80,9 @@ class Backend:
     def create_item(self, title, description="", state=None, project=None, blocked_by=()):
         self.unsupported("create")
 
-    def edit_item(self, item_id, title=None, project=None, clear_project=False, description=None):
+    def edit_item(self, item_id, title=None, project=None, clear_project=False, description=None,
+                  clear_parent=False, remove_labels=()):
+        # The CLI passes the last two only to a backend with `hierarchy`.
         self.unsupported("edit")
 
     def set_state(self, item_id, state):

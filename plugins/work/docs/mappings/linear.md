@@ -38,7 +38,8 @@ Nothing in the method. The limits are Linear's:
 | project comment | A comment on the project, not a project update. |
 | project priority | Only 0 to 4; `--priority` outside that is refused. Four priorities can't order more than four Now projects, so a tie falls back to Linear's manual order. |
 | a long done-when | A summary holds at most 255 characters, so a longer done-when is refused as a usage error; keep it to one sentence and put the rest in the content. |
-| listing | A listing reads at most 2000 issues, projects or comments on one issue, and an issue at most 50 relations; past that it fails rather than truncating, since a cut-short listing would read as a smaller board. `queue` reads only the Now projects' open issues, one read per project. |
+| sub-issues and labels | The method has neither, but Linear does, so an issue's `parent`, `children` and `labels` are read for `work-item doctor` to find; `edit --no-parent` and `--remove-label` undo them. Nothing files a sub-issue or adds a label. |
+| listing | A listing reads at most 2000 issues, projects or comments on one issue, and an issue at most 50 relations or labels (of its children only the first 50 are read, enough to tell a parent: each child names its own); past that it fails rather than truncating, since a cut-short listing would read as a smaller board. `queue` reads only the Now projects' open issues, one read per project. |
 
 ## Testing
 
