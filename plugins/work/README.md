@@ -29,7 +29,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:abandon [tree]` | Remove a linked worktree whose work is dropped, after listing what that loses and asking once; return its item to the queue if you say so. |
 | `/work:release` | Draft and create a GitHub release from the default branch. |
 
-All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/next`, `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
+All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/next`, `/forge`, `/mill`, `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
 
 The shared procedures for publishing and trees are [`docs/publish.md`](docs/publish.md) (branch model, pushing, integrating a linked worktree), [`docs/rebase.md`](docs/rebase.md) (rebasing onto a moved remote, and which conflicts it resolves), [`docs/workspace-tree.md`](docs/workspace-tree.md) (entering and targeting trees) and [`docs/workspace-hooks.md`](docs/workspace-hooks.md) (a project's own `provision` and `integrate` hook-points).
 
@@ -134,7 +134,7 @@ segment=$([ -x "$work_status" ] && "$work_status" --dir "$cwd")
 
 `/work:ship` likewise pre-approves `work-item comment` and `work-item move`, so the note it posts and the move to done reach the tracker without a prompt once its gates have passed.
 
-`/work:mill` pre-approves more, so that each item's plan is the one prompt it raises: the tracker writes `work-item claim`, `tick`, `release`, `move` and `comment`, and the git writes `commit`, `merge --ff-only`, `worktree remove` and `stash push`, among the rest of `/work:ship`'s and `/work:commit`'s grants. It grants no `integrate` call, so a landing's hook still prompts. Keep any of these as `ask` rules to be prompted for them anyway.
+`/work:mill` pre-approves more, so that few prompts remain past each item's plan: the tracker writes `work-item claim`, `tick`, `release`, `move` and `comment`, and the git writes `commit`, `merge --ff-only`, `worktree remove` and `stash push`, among the rest of `/work:ship`'s and `/work:commit`'s grants. It grants no `git push` and no `integrate` call, and `/work:ship` runs `provision teardown` by an absolute path no grant matches, so each push, a landing's hook and a tree's teardown still prompt unless your settings allow them. Keep any of the pre-approved commands above as `ask` rules to be prompted for them anyway.
 
 ## State
 
