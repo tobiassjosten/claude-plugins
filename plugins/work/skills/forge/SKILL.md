@@ -27,7 +27,7 @@ Follow `/work:next` with this skill's argument. The plan it drafts is its § 7's
 - The plan gate is a **hard user gate** (`method.md` § *The hard rules*, rule 3): present the plan and wait for the user's `ExitPlanMode` approval, with no file changed before it.
 - Before implementing, record the baseline (`git status --untracked-files=all` and `git rev-parse HEAD`), so the summary can say exactly what changed.
 - Once approved, carry the plan out up to the review step.
-- Sent here by a project's P2 with one item, whatever P2's question settled — the project's promotion, a takeover, taking an item that is not ready — stands: `/work:next` puts it in the plan without asking it again.
+- Sent here by a project's P2 with one item, follow `/work:next` with that item's id instead of the project, and whatever P2's question settled — the project's promotion, a takeover, taking an item that is not ready — stands: `/work:next` puts it in the plan without asking it again.
 
 If `/work:next` finds nothing to pick, or stops, report that and stop — naming the review directory if one exists (`review-state dir`; exit 1 means there is none), since a ledger left there suppresses findings in every later review of a change that meets `origin` at the same point.
 
@@ -75,13 +75,13 @@ Then classify its items (P2), which needs no tree and edits nothing, and decide 
 - **In a linked worktree** — that tree holds one item, and a project is not one: report the classification and stop, pointing at `/work:forge <project>` from the main checkout.
 - **No open item left** in a now project — P2's closing run, from the main checkout, whatever the project's isolation.
 - **A project that works in place** (`workspace-tree.md` step 2) — its items cannot run side by side: name the ready ones and stop, pointing at `/work:forge <id>` for each in turn, which asks about a takeover, a missing section or the project's promotion for that item itself.
-- **Otherwise** the wave runs from the **main checkout of a project that isolates**. Run `workspace-tree.md` steps 3 and 4 here, once for the whole wave: both decide the same way for every tree, and either one landing on **work in place** means no wave — stop and say why.
+- **Otherwise** the run goes on from the **main checkout of a project that isolates**.
 
 ### P2. The wave
 
 Read the project's items with `work-item list --project <id> --state backlog,todo,in_progress,in_review` and `work-item list --project <id> --state done`, and `task-marker list` and `work-item whoami` once each. `list` leaves out descriptions, so read each todo item — and, for a next or later project, each backlog item — with `work-item get <id>` before judging it. Classify each open item from its own fields, as `/work:next` § 2 and § 3 judge an item; the queue's output is not enough, since it reports held items only for a now project with nothing ready:
 
-- **In flight** — in_progress or in_review, or named by a live tree's marker (`/work:next` § 3). One the main checkout's own marker names (`*`) is worked in place there: in review it awaits `/work:ship` in the main checkout; otherwise it resumes with `/work:forge <id>` there. One its own tree's marker names, in review, awaits `/work:ship <id>`; otherwise it is a run that stopped short and resumes with `/work:forge <id>`. Report them; the wave does not touch them.
+- **In flight** — in_progress or in_review, or named by a live tree's marker (`/work:next` § 3). Read `task-marker list`'s rows by tree: `*` is the session's own — the main checkout when P2 runs there, this linked worktree when P1 reports from one — `-` another tree's, and `!` a tree whose directory is gone, which claims nothing. An item the main checkout's marker names is worked in place there: in review it awaits `/work:ship` in the main checkout; otherwise it resumes with `/work:forge <id>` there. An item its own tree's marker names, in review, awaits `/work:ship <id>` from the main checkout, or a bare `/work:ship` in that tree; otherwise it is a run that stopped short and resumes with `/work:forge <id>`. Report them; the wave does not touch them.
 - **Assigned to someone else** — a todo item whose assignee is not the user, where the source records assignees: claimed by them. Report it; it joins the wave only if the user takes it over in P2's question.
 - **Blocked** — its `blocked_by` still lists an item not yet done. A blocker in review still blocks: its change is not on the default branch, where the item's tree will be based.
 - **Not queued** — a placeholder (its title or description starts *Not ready*), or a backlog item (except, in a next or later project, a ready backlog item, which promotion would move to todo): report what it waits on.
@@ -101,11 +101,11 @@ Then, in this order:
 
 **One ready item** → no wave: forge it with the single-item procedure above, which enters its tree before planning and carries what P2's question settled (§ 1). A plan for one item drafted from a main checkout bound to an item worked in place would be refused by the plan gate, which takes a single other item to need a tree of its own.
 
-**Two or more** → the wave, through P3–P6.
+**Two or more** → the wave. First run `workspace-tree.md` steps 3 and 4 here, once for the whole wave: both decide the same way for every tree, and either one landing on **work in place** means no wave — stop and say why. Then P3–P6.
 
 ### P3. One tree per item
 
-For each item in the wave, from the main checkout: the *Entering* part of `workspace-tree.md` (steps 5–6; P1 ran steps 3 and 4 for the wave), the tree named for the item's id, then `ExitWorktree` action `keep` back to the main checkout for the next one. A **resumed** tree is settled as `/work:next` § 6 settles it. P2 already left out any item a tree's marker names, so the marker P3 can meet names another item, which drops the item from the wave, reported; no marker asks whether the tree holds this item's earlier attempt. A base-guard reset step 6 deferred becomes that item's first approved step.
+For each item in the wave, from the main checkout: the *Entering* part of `workspace-tree.md` (steps 5–6; P2 ran steps 3 and 4 for the wave), the tree named for the item's id, then `ExitWorktree` action `keep` back to the main checkout for the next one. A **resumed** tree is settled as `/work:next` § 6 settles it. P2 already left out any item a tree's marker names, so the marker P3 can meet names another item, which drops the item from the wave, reported; no marker asks whether the tree holds this item's earlier attempt. A base-guard reset step 6 deferred becomes that item's first approved step.
 
 Named trees, never the Agent tool's `isolation: "worktree"`: that creates `.claude/worktrees/agent-<id>` on `worktree-agent-<id>`, unprovisioned and named for no item, so `/work:ship <id>` and every later `/work:forge` would not find the item's work.
 
