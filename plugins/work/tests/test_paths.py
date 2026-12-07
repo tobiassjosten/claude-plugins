@@ -110,17 +110,45 @@ class PathsTest(unittest.TestCase):
                 if bare.search(kept.sub("", line)):
                     self.fail(f"{rel}: {line.strip()[:120]}")
 
-    def test_reviewers_are_spawned_by_the_plugins_agent(self):
-        spawns = 0
+    def test_every_spawned_agent_is_one_the_plugin_ships(self):
+        # Claude Code registers a plugin agent under its frontmatter name, so
+        # the file's name must agree with it. An unscoped spawn, quoted or in
+        # prose, would reach the user's own agent of that name, or nothing at
+        # all; and an agent nothing spawns is dead weight.
+        agents = {}
+        for name in os.listdir(os.path.join(PLUGIN, "agents")):
+            with open(os.path.join(PLUGIN, "agents", name), encoding="utf-8") as f:
+                declared = re.search(r"^name: (\S+)$", f.read(), re.M)
+            self.assertIsNotNone(declared, name)
+            self.assertEqual(name, declared.group(1) + ".md")
+            agents[declared.group(1)] = 0
         for rel, text in sources():
             for kind in re.findall(r'subagent_type: "([^"]+)"', text):
-                self.assertEqual(kind, "work:code-reviewer", rel)
-                spawns += 1
+                self.assertIn(kind.partition("work:")[2], agents, f"{rel}: {kind}")
+                self.assertTrue(kind.startswith("work:"), f"{rel}: {kind}")
+                agents[kind[len("work:"):]] += 1
             for line in text.splitlines():
-                if re.search(r"\bspawn", line) and re.search(r"(?<![\w:])code-reviewer", line):
-                    self.assertIn("work:code-reviewer", line, f"{rel}: {line.strip()[:120]}")
-        self.assertGreaterEqual(spawns, 2, "the fan-out and the verifier both name the agent")
+                if not re.search(r"\bspawn", line, re.I):
+                    continue
+                for name in agents:
+                    if re.search(r"(?<![\w:])" + name + r"\b", line):
+                        self.assertIn("work:" + name, line, f"{rel}: {line.strip()[:120]}")
+        for name, spawns in agents.items():
+            self.assertGreater(spawns, 0, f"nothing spawns work:{name}")
+        self.assertGreaterEqual(agents["code-reviewer"], 2, "the fan-out and the verifier both name it")
 
+    def test_every_scoped_skill_name_is_a_skill(self):
+        # A misspelt /work:grom sends the reader to a command that does not
+        # exist. `planned` holds the names used ahead of their skills.
+        planned = {"migrate"}
+        skills = set(os.listdir(os.path.join(PLUGIN, "skills"))) | planned
+        files = list(sources(("agents", "bin", "docs", "hooks", "lib", "skills")))
+        for readme in (os.path.join(PLUGIN, "README.md"), os.path.join(PLUGIN, "..", "..", "README.md")):
+            with open(readme, encoding="utf-8") as f:
+                files.append((os.path.relpath(readme, PLUGIN), f.read()))
+        for rel, text in files:
+            for name in re.findall(r"/work:([a-z][a-z-]*)", text):
+                self.assertIn(name, skills, f"{rel}: /work:{name}")
 
 if __name__ == "__main__":
     unittest.main()
