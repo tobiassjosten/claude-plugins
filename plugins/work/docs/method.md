@@ -66,7 +66,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 ### Promotion to now
 
-**Fixed.** Claude proposes a few candidates with reasons; the user decides. There is no fixed number of now projects: a project is promoted only when it can start this time box alongside the others without waiting on them. Promoting one takes four steps:
+**Fixed.** Claude proposes a few candidates with reasons (`/work:groom`'s roadmap job); the user decides. There is no fixed number of now projects: a project is promoted only when it can start this time box alongside the others without waiting on them. Promoting one takes four steps:
 
 1. **Re-read its items** against the code as it is now, and re-slice any that no longer fit. An old item's description is a lead, not a plan.
 2. **Check that it fits** the time box; slice the project if not.
@@ -79,7 +79,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 **Fixed.** Work happens only in a **now** project. When the pick sits in a next or later project, that project is promoted first: the user is asked while planning, and the promotion is written on approval, with the plan's bookkeeping. An item with no project is first placed in a now project or a new one. A done or dropped project is not worked.
 
-**Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/work:forge <project>`'s closing run, or by grooming for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
+**Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/work:forge <project>`'s closing run, or by `/work:groom` for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
 
 ### The stakeholder report
 
@@ -146,7 +146,7 @@ The acceptance criteria and the Definition of Done are checklists, ticked one by
 5. it does not duplicate an open or recently closed item;
 6. its project still fits the time box with it.
 
-A project may add criteria of its own in its documentation (fixtures a surface needs, say); the intake skill checks them alongside these.
+A project may add criteria of its own in its documentation (fixtures a surface needs, say); `/work:add`, the intake skill, checks them alongside these.
 
 ## Slicing
 
@@ -176,7 +176,7 @@ Within a layer, the write side and the read side are separate seams when their c
 
 ### 1. Create
 
-Work is discovered by either party, but **only the user approves filing it** — bugs and follow-ups found mid-implementation included. Claude proposes (title, what, why, done-when, any ordering) and files only what is approved. An item is filed ready, into the backlog, or into todo when its project is now or next; a placeholder stays in the backlog; a later stage goes into its predecessor's project, blocked by it.
+Work is discovered by either party, but **only the user approves filing it** — bugs and follow-ups found mid-implementation included. Claude proposes (title, what, why, done-when, any ordering) and files only what is approved — through `/work:add`, or `/work:shape` for a list of ideas. An item is filed ready, into the backlog, or into todo when its project is now or next; a placeholder stays in the backlog; a later stage goes into its predecessor's project, blocked by it.
 
 ### 2. Plan — the plan gate
 

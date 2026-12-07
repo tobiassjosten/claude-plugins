@@ -4,7 +4,7 @@ A Claude Code plugin marketplace for planning and delivering work by one method,
 
 | Plugin | What it carries | Enable | Status |
 |---|---|---|---|
-| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; reviewing (`/work:review`, `/work:polish`, `/work:review-pr`, `/work:verify`) and delivering (`/work:commit`, `/work:ship`, `/work:abandon`, `/work:release`), the task marker and the worktree procedures, and running work (`/work:next`, `/work:forge`, `/work:mill`); later the planning skills (`/work:groom`, …) | user-wide or per project | ported up to delivery and running work, not yet enabled |
+| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; reviewing (`/work:review`, `/work:polish`, `/work:review-pr`, `/work:verify`) and delivering (`/work:commit`, `/work:ship`, `/work:abandon`, `/work:release`), the task marker and the worktree procedures, planning (`/work:shape`, `/work:add`, `/work:groom`) and running work (`/work:next`, `/work:forge`, `/work:mill`); later `/work:migrate` | user-wide or per project | ported up to planning, delivery and running work, not yet enabled |
 
 One plugin, because its parts lean on each other's files throughout: shipping runs the review, the review targets trees and names the task marker, and the method's gates read that marker. Should a later plugin join it, it reaches `work` only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only.
 

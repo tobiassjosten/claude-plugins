@@ -16,6 +16,9 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 
 | Command | |
 |---|---|
+| `/work:shape <ideas>` | Triage a list of ideas against the board — promote, merge, fold, defer or kill each — challenge the survivors, and file each promoted one through `/work:add`. |
+| `/work:add [what]` | File new work as ready items: one item, a placeholder, or a project of slices. Checks for duplicates, investigates, drafts, has `work:scrum-master` critique readiness and placement, and files only what you approve. |
+| `/work:groom [shaping \| roadmap \| project]` | Propose how to shape the board's projects and order its roadmap — splits, new projects, re-slices, blocked-by, the overlap check, promotions, closing finished projects — and apply only what you approve. |
 | `/work:next [id \| project \| text]` | Pick the next work item — this tree's own, in-flight work of yours left without a tree, or the top of the queue — or the one named; enter its tree, plan it, and on approval claim, bind and implement it, ending with the handoff to review. |
 | `/work:forge [id \| project \| text]` | Pick, plan and implement an item through `/work:next`, harden it with `/work:polish`, and hand it to review, uncommitted. Given a project, forge its ready items in parallel, one tree each, behind one plan gate, and close the project once its done-when holds. |
 | `/work:mill <id> …` | Run each item in turn from plan to pushed commit — `/work:next`, verification to green, `/work:ship now` — with no review. For items whose plan is the review. |
@@ -29,7 +32,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:abandon [tree]` | Remove a linked worktree whose work is dropped, after listing what that loses and asking once; return its item to the queue if you say so. |
 | `/work:release` | Draft and create a GitHub release from the default branch. |
 
-All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/next`, `/forge`, `/mill`, `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon` and `/release`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, and the agent `work:code-reviewer` is spawned by the fan-out in one role each.
+All of them except `/work:verify` are only ever started by you (`disable-model-invocation`). Before this plugin they were the user's own `/next`, `/forge`, `/mill`, `/review`, `/polish`, `/review-pr`, `/commit`, `/ship`, `/abandon`, `/release`, `/plan-task` and `/shape`, and Lumus's own `/add-task` and `/groom`; `/focused-review` was not carried over. The hidden skills `work:fanout` (one complete review, full or delta) and `work:fix` (apply findings and delta-check them) are the procedures the review commands and `/work:ship` share, the agent `work:code-reviewer` is spawned by the fan-out in one role each, and the agent `work:scrum-master` critiques drafts for `/work:add` and analyzes the board for `/work:groom`, read-only.
 
 The shared procedures for publishing and trees are [`docs/publish.md`](docs/publish.md) (branch model, pushing, integrating a linked worktree), [`docs/rebase.md`](docs/rebase.md) (rebasing onto a moved remote, and which conflicts it resolves), [`docs/workspace-tree.md`](docs/workspace-tree.md) (entering and targeting trees) and [`docs/workspace-hooks.md`](docs/workspace-hooks.md) (a project's own `provision` and `integrate` hook-points).
 
