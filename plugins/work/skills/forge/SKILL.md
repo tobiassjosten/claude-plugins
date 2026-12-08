@@ -2,7 +2,7 @@
 description: Pick the next work item, implement it through /work:next, harden it with /work:polish's fanned-out review — every defect and confirmed preference fixed, the fixes delta-reviewed — and hand it to review, ready for the user to ship. Given a project, forges its ready items in parallel, one tree and one background agent each, behind a single plan gate for the wave, and closes the project once its done-when holds. Tracker-neutral, through `work-item`. Takes an optional argument: an item id, a project, or text to match.
 disable-model-invocation: true
 argument-hint: [<item id> | <project> | <text>]
-allowed-tools: EnterWorktree, ExitWorktree, AskUserQuestion, Bash(task-marker get), Bash(task-marker list), Bash(task-marker check), Bash(review-state dir), Bash(work-item config validate), Bash(work-item capabilities), Bash(work-item whoami), Bash(work-item queue:*), Bash(work-item get:*), Bash(work-item list:*), Bash(work-item project get:*), Bash(work-item project list:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git rev-list:*), Bash(git ls-tree origin/*), Bash(test -e:*), Bash(test -x:*), Bash(.claude/workspace/provision run:*)
+allowed-tools: EnterWorktree, ExitWorktree, AskUserQuestion, Bash(task-marker get), Bash(task-marker list), Bash(task-marker check), Bash(review-state ledger), Bash(work-item config validate), Bash(work-item capabilities), Bash(work-item whoami), Bash(work-item queue:*), Bash(work-item get:*), Bash(work-item list:*), Bash(work-item project get:*), Bash(work-item project list:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git rev-list:*), Bash(git ls-tree origin/*), Bash(test -e:*), Bash(test -x:*), Bash(.claude/workspace/provision run:*)
 ---
 
 # Forge
@@ -29,11 +29,11 @@ Follow `/work:next` with this skill's argument. The plan it drafts is its § 7's
 - Once approved, carry the plan out up to the review step.
 - Sent here by a project's P2 with one item, follow `/work:next` with that item's id instead of the project, and whatever P2's question settled — the project's promotion, a takeover, taking an item that is not ready — stands: `/work:next` puts it in the plan without asking it again.
 
-If `/work:next` finds nothing to pick, or stops, report that and stop — naming the review directory if one exists (`review-state dir`; exit 1 means there is none), since a ledger left there suppresses findings in every later review of a change that meets `origin` at the same point.
+If `/work:next` finds nothing to pick, or stops, report that and stop, ending with the review-notes line where the Rules call for it.
 
 ## 2. Harden the change
 
-Follow `/work:polish` with no arguments on the change just implemented: it establishes a green baseline and runs its round. Keep its per-round tracking and its final round's items for the summary. Its fix policy, escalations and re-verification are authoritative; do not duplicate or override them here.
+Follow `/work:polish` with no arguments on the change just implemented: it establishes a green baseline and runs its round. Keep its summary — Outcome, Trend, Left for you, Transient history — for § 4. Its fix policy, escalations and re-verification are authoritative; do not duplicate or override them here.
 
 ## 3. Hand off to review — no commit
 
@@ -49,7 +49,7 @@ Present it in the conversation, keeping to the rule of silence as `/work:polish`
 
 - **Change** — the item worked, with its title linked, and what changed (files and areas). Name the tree only when it is a linked worktree: its path and branch (`${CLAUDE_PLUGIN_ROOT}/docs/workspace-tree.md`).
 - **Review** — `/work:polish`'s **Outcome**, **Trend**, **Left for you** and **Transient history** as it gave them. Point at them rather than paraphrasing, which is how this mirror would drift.
-- **Verification checks** — passed, or each failing one by name (`/work:polish`'s set).
+- **Verification checks** — left out where they never ran (an exit before them); otherwise passed, or each failing one by name (`/work:polish`'s set).
 - **Next step** — only the case that applies, by how `/work:polish` ended:
   - **Converged:** the item is in review; `/work:ship` reviews (or reuses the convergence record, unless § 3 wrote the tree), commits, publishes, and moves the item to done once the change is on the default branch. On a `coverage=delta` record, say that `/work:ship` would skip a full read of a tree no single review saw end to end, and that `/work:ship review` gets one.
   - **Finished with open findings:** they stand, and `/work:ship` blocks on any defect among them; fix them first. Preferences `/work:polish` only reported do not block; `/work:review` applies the ones worth applying.
@@ -125,7 +125,7 @@ After approval, write the promotion, if any, from the main checkout (P2's questi
 - **the procedure**, read from the files themselves at their absolute paths — this skill's own (`${CLAUDE_PLUGIN_ROOT}/skills/forge/SKILL.md`), `${CLAUDE_PLUGIN_ROOT}/skills/next/SKILL.md`, `${CLAUDE_PLUGIN_ROOT}/skills/polish/SKILL.md` and `${CLAUDE_PLUGIN_ROOT}/docs/workspace-tree.md`: the approved section in order — Preparing, claim, comment, bind, forge § 1's baseline record, the implementation — then forge § 2 (`/work:polish` with no arguments, its reviewers spawned by the agent itself) and forge § 3's handoff, including its rule that a polish stopped before its loop gets no handoff;
 - **user gates stay with the user**: wherever `/work:next` or `/work:polish` would ask — a batched escalation, a takeover question, a material deviation from the plan — the agent stops and returns the question with the state it stopped in, never deciding it;
 - **never** commit, push, or start anything that holds a port every tree shares (a dev server, say);
-- **the report**: forge § 4's bullets for its item.
+- **the report**: forge § 4's bullets for its item, and whether its tree's ledger (`review-state ledger`, run in the tree) holds a `settled:`, `rejected:` or `decided:` entry, for P6's review-notes line.
 
 Do not poll; each agent notifies when it stops. When one returns questions, put them to the user — batched across items when several wait — and resume that agent with the answers (`SendMessage`). Items of one wave work on the same base at once, so anything numbered in sequence (migrations) can collide between them; the project's own rule for that applies when the second one lands.
 
@@ -135,7 +135,7 @@ Per item: § 4's bullets, compacted, with its outcome. Then the wave: the items 
 
 ## Rules
 
-- **The review directory goes unmentioned**, as in `/work:polish`: `/work:ship` deletes it once it pushes, and `/work:abandon` with a tree whose work is dropped. The task marker likewise: `/work:ship` acts on it.
+- **End with the review-notes line** (`fanout/SKILL.md` § *The review ledger*) whenever it applies, on every exit; after a wave, once per tree that holds review notes, naming the tree, since `review-state clear` acts on the tree it runs in. Otherwise the review directory and the task marker go unmentioned, as in `/work:polish`.
 - Honor every hard rule and project gate (`method.md` § *The hard rules*, the project's `CLAUDE.md`): plan approval before any file change, one item per tree and never a claimed one without the user's say-so — plus any stricter cap on items in progress the project sets — and never commit or push.
 - Fix autonomously within the change's scope; escalate anything that needs judgment — the fix policy and the escalations are `/work:polish`'s.
 - Scout fixes stay proportionate and adjacent — never a silent refactor of unrelated code.

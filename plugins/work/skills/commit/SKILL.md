@@ -1,7 +1,7 @@
 ---
 description: Commit all outstanding changes as standalone, logically coherent atomic commits, with messages in the project's own convention (Conventional Commits one-liners when it has none). Never pushes — publishing (pushing a branch, pushing the default branch, integrating a worktree) is /work:ship's. In a project that works with feature branches, refuses to commit on the default branch and offers to create a branch instead.
 disable-model-invocation: true
-allowed-tools: Bash(git add:*), Bash(review-state ledger), Bash(git commit:*), Bash(git diff:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git remote), Bash(git show origin/*), Bash(git cat-file -e origin/*), Bash(test -e:*), Bash(git branch --show-current), Bash(git switch -c:*), Bash(task-marker get), Bash(task-marker set:*), Bash(git config --local --get commit.template), AskUserQuestion
+allowed-tools: Bash(git add:*), Bash(git commit:*), Bash(git diff:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git remote), Bash(git show origin/*), Bash(git cat-file -e origin/*), Bash(test -e:*), Bash(git branch --show-current), Bash(git switch -c:*), Bash(task-marker get), Bash(task-marker set:*), Bash(review-state ledger), Bash(git config --local --get commit.template), AskUserQuestion
 ---
 
 Commit all outstanding changes. Group related changes into standalone, logically coherent atomic commits. Each commit must be independently meaningful — do not lump unrelated changes together.

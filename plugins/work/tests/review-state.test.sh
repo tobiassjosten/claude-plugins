@@ -83,8 +83,8 @@ run_in() { out=$(printf '%s' "$1" | sh "$script" append 2>&1); run_status=$?; }
 run_rec() { out=$(printf '%s' "$1" | sh "$script" record 2>&1); run_status=$?; }
 
 settled='- settled: base=abc123 a.sh:1 — gist. Left as-is: user call. (2026-10-06)'
-round_full='- round: base=abc123 tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 preferences=4 preferences-applied=3 (2026-10-14)'
-round_delta='- round: base=abc123 tree=fed789 kind=delta by=/polish defects=2 fix-written=2 rejected=0 preferences=0 preferences-applied=0 (2026-10-14)'
+round_full='- round: base=abc123 tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 defects-fixed=8 preferences=4 preferences-applied=3 (2026-10-14)'
+round_delta='- round: base=abc123 tree=fed789 kind=delta by=/polish defects=2 fix-written=2 rejected=0 defects-fixed=0 preferences=0 preferences-applied=0 (2026-10-14)'
 converged='- converged: tree=def456 from=abc123 coverage=delta — /polish left nothing open; fan-out plus delta. (2026-10-06)'
 
 # --- usage ---------------------------------------------------------------------------
@@ -266,22 +266,26 @@ assert_eq "record${tab}main${tab}$round_full" "$(cat "$HOME/.claude/review-round
 before=$(cat .git/review/rounds.md)
 log_before=$(cat "$REVIEW_ROUNDS_LOG")
 run_rec "$round_full
-- round: base=abc123 tree=def456 kind=full by=/polish defects=9 rejected=1 preferences=4 preferences-applied=0 (2026-10-14)"
+- round: base=abc123 tree=def456 kind=full by=/polish defects=9 rejected=1 defects-fixed=0 preferences=4 preferences-applied=0 (2026-10-14)"
 assert_eq "2" "$run_status" "a batch with a record missing a field exits 2"
 assert_contains "$out" "not a round record" "and names the problem"
 assert_eq "$before" "$(cat .git/review/rounds.md)" "and records none of the batch"
 assert_eq "$log_before" "$(cat "$REVIEW_ROUNDS_LOG")" "and logs none of it"
 run_rec "$round_full and some words"
 assert_eq "2" "$run_status" "free text after a record is refused"
-run_rec "- round: base=abc123 tree=def456 kind=partial by=/polish defects=9 fix-written=0 rejected=1 preferences=4 preferences-applied=0 (2026-10-14)"
+run_rec "- round: base=abc123 tree=def456 kind=partial by=/polish defects=9 fix-written=0 rejected=1 defects-fixed=0 preferences=4 preferences-applied=0 (2026-10-14)"
 assert_eq "2" "$run_status" "an unknown kind is refused"
-run_rec "- round: base=abc123 tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 preferences=4 (2026-10-14)"
+run_rec "- round: base=abc123 tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 defects-fixed=0 preferences=4 (2026-10-14)"
 assert_eq "2" "$run_status" "a record without preferences-applied is refused"
-run_rec "- round: base=abc123 tree=def456 kind=full by=/forge defects=9 fix-written=0 rejected=1 preferences=4 preferences-applied=0 (2026-10-14)"
+run_rec "- round: base=abc123 tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 preferences=4 preferences-applied=3 (2026-10-14)"
+assert_eq "2" "$run_status" "a record without defects-fixed is refused"
+run_rec "- round: base=abc123 tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 defects-fixed=8 preferences=4 preferences-applied=some (2026-10-14)"
+assert_eq "2" "$run_status" "a non-numeric preferences-applied is refused"
+run_rec "- round: base=abc123 tree=def456 kind=full by=/forge defects=9 fix-written=0 rejected=1 defects-fixed=0 preferences=4 preferences-applied=0 (2026-10-14)"
 assert_eq "2" "$run_status" "an unknown recorder is refused"
-run_rec "- round: base=abc123 tree=def456 kind=full by=/polish defects=nine fix-written=0 rejected=1 preferences=4 preferences-applied=0 (2026-10-14)"
+run_rec "- round: base=abc123 tree=def456 kind=full by=/polish defects=nine fix-written=0 rejected=1 defects-fixed=0 preferences=4 preferences-applied=0 (2026-10-14)"
 assert_eq "2" "$run_status" "a non-numeric count is refused"
-run_rec "- round: base=\$(id) tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 preferences=4 preferences-applied=0 (2026-10-14)"
+run_rec "- round: base=\$(id) tree=def456 kind=full by=/polish defects=9 fix-written=0 rejected=1 defects-fixed=0 preferences=4 preferences-applied=0 (2026-10-14)"
 assert_eq "2" "$run_status" "a base that is not a hash is refused"
 run_rec "$settled"
 assert_eq "2" "$run_status" "a ledger entry is not a round record"

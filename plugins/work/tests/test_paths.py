@@ -87,6 +87,24 @@ class PathsTest(unittest.TestCase):
         with open(os.path.join(PLUGIN, "bin", "review-state"), encoding="utf-8") as f:
             self.assertIn("by=/(polish|ship|review) ", f.read())
 
+    def test_round_record_template_matches_what_review_state_accepts(self):
+        # The fanout skill's template and review-state's pattern are the two
+        # sides of the record format: a field on one side only would have every
+        # real round record refused.
+        with open(os.path.join(PLUGIN, "skills", "fanout", "SKILL.md"), encoding="utf-8") as f:
+            template = re.search(r"^- round: .*$", f.read(), re.M).group(0)
+        with open(os.path.join(PLUGIN, "bin", "review-state"), encoding="utf-8") as f:
+            pattern = re.search(r"'\^- round: .*\$'", f.read()).group(0)
+        self.assertEqual(re.findall(r"([\w-]+)=<", template), re.findall(r"([\w-]+)=", pattern))
+
+    def test_commit_gives_the_review_notes_line_fanout_defines(self):
+        # /work:commit keeps its own copy of the line the other skills take
+        # from the fanout skill; the two must read the same.
+        def line(name):
+            with open(os.path.join(PLUGIN, "skills", name, "SKILL.md"), encoding="utf-8") as f:
+                return re.search(r"\*this change's review notes remain [^*]+\*", f.read()).group(0)
+        self.assertEqual(line("commit"), line("fanout"))
+
     def test_skills_are_named_with_the_plugins_namespace(self):
         # A bare /forge or /next reaches the user skill of that name where the
         # dotfiles still carry one. Each span kept speaks of the skills from

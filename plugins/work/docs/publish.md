@@ -12,7 +12,7 @@ Every command below is a plain one — never nest `$(git …)` inside another co
 
 ## Branch model
 
-Whether the project lands its work through **feature branches** (pushed under their own name, merged through a pull request) or on **trunk** (the default branch itself). Decide it in this order, and say which applied and why in one line:
+Whether the project lands its work through **feature branches** (pushed under their own name, merged through a pull request) or on **trunk** (the default branch itself). Decide it in this order; the caller reports it where its own summary calls for it:
 
 1. **What the project says.** Read its `CLAUDE.md` or `AGENTS.md` — and a workflow doc either points to — both as they stand in the working copy and as committed on `origin/<default>` (`git show origin/<default>:CLAUDE.md`, and likewise for the others; a file absent there is simply not read):
    - **feature branches** — either copy says its work happens on feature branches or lands through pull requests or merge requests, or that nothing is committed or pushed straight to the default branch. This wins over everything below.
@@ -125,7 +125,7 @@ Without either, stop at step 3 with the by-hand steps — and an integrate file 
 
 7. **Remove the tree and its branch, from the main checkout** — unless the user chose in step 5 to keep it. First, if the project provides a provisioning hook-point — `test -x <tree>/.claude/workspace/provision` — run `<tree>/.claude/workspace/provision teardown --tree <tree> --branch <branch> --main <main> --default <default>` and relay its output: exit 0 or 64 goes on; any other status keeps the tree — stop, report it, and name the teardown as the step to retry before removing by hand. Then `git worktree remove <tree>`, then `git branch -d <branch>` — `-d`, not `-D`: the branch is merged now. Neither needs force: the tree is clean, and having been left in step 5 it is no longer locked. If either is refused (a submodule in the tree, for one), stop, report git's message, and name the tree, its git directory and what is still in it — the task marker and review directory from step 1. Never pass `-f`. Whenever the tree is kept — here, or by the user's choice in step 5 — the removal steps given to the user list the teardown (if provided) before `git worktree remove`.
 
-8. **Report.** `git log --oneline -<N>`; the route (hook or generic); that the change is on `<default>` and pushed; that the tree and branch were removed (or kept, and why) — taking the task marker and the review directory with them, and any ignored files: the `!!` entries step 5 sorted as disposable, removed without asking, and those the user agreed to lose; that the session is now in the main checkout and **no longer worktree-isolated**.
+8. **Report.** `git log --oneline -<N>`; a tree or branch kept, and why; any ignored files removed with the tree: the `!!` entries step 5 sorted as disposable, removed without asking, and those the user agreed to lose; that the session is now in the main checkout and **no longer worktree-isolated**.
 
 ### Finishing by hand
 
