@@ -1,7 +1,7 @@
 ---
 description: Commit all outstanding changes as standalone, logically coherent atomic commits, with messages in the project's own convention (Conventional Commits one-liners when it has none). Never pushes — publishing (pushing a branch, pushing the default branch, integrating a worktree) is /work:ship's. In a project that works with feature branches, refuses to commit on the default branch and offers to create a branch instead.
 disable-model-invocation: true
-allowed-tools: Bash(git add:*), Bash(git commit:*), Bash(git diff:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git remote), Bash(git show origin/*), Bash(git cat-file -e origin/*), Bash(test -e:*), Bash(git branch --show-current), Bash(git switch -c:*), Bash(task-marker get), Bash(task-marker set:*), Bash(git config --local --get commit.template), AskUserQuestion
+allowed-tools: Bash(git add:*), Bash(review-state ledger), Bash(git commit:*), Bash(git diff:*), Bash(git log:*), Bash(git status:*), Bash(git rev-parse:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git remote), Bash(git show origin/*), Bash(git cat-file -e origin/*), Bash(test -e:*), Bash(git branch --show-current), Bash(git switch -c:*), Bash(task-marker get), Bash(task-marker set:*), Bash(git config --local --get commit.template), AskUserQuestion
 ---
 
 Commit all outstanding changes. Group related changes into standalone, logically coherent atomic commits. Each commit must be independently meaningful — do not lump unrelated changes together.
@@ -50,7 +50,7 @@ Say in one line which convention applies and where it came from (e.g. "Conventio
       - Examples: `git commit -m "feat: add company search endpoint"`
       - Whatever the convention, always pass plain strings: no `$()`, heredocs, or multi-line strings. Where it asks for a body, pass each paragraph as its own `-m`: `git commit -m "<subject>" -m "<body>"`. Pass each trailer as its own `--trailer "<Key>: <value>"`, never as an `-m`. Git puts every trailer in one closing block, and it reads trailers only from the last paragraph.
 
-5. Run `git log --oneline -<N>` (where N = number of new commits) to show the user what was committed, and say that nothing was pushed: `/work:ship` publishes it — its verification and review gates run on the committed work too.
+5. Run `git log --oneline -<N>` (where N = number of new commits) to show the user what was committed, and say that nothing was pushed: `/work:ship` publishes it — its verification and review gates run on the committed work too. When run on its own rather than as `/work:ship`'s § 2, also check for review notes: when `review-state ledger` prints a path and that ledger holds a `settled:`, `rejected:` or `decided:` entry, add one line — *this change's review notes remain until it is pushed: `/work:ship` clears them; if you won't ship it, run `review-state clear` before starting other work here, or later reviews will skip findings that match them.* With no ledger, or only a `converged:` entry, say nothing.
 
 ## Rules
 
