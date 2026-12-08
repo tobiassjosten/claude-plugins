@@ -130,7 +130,7 @@ A per-worktree file next to the ledger, at `$(git rev-parse --absolute-git-dir)/
 Write records **only** with `review-state record`, the lines on stdin through a quoted heredoc, for the same reasons as ledger entries. The script refuses any line that is not exactly this shape, and then records nothing:
 
 ```
-- round: base=<FROM> tree=<TREE> kind=<full|delta> by=</polish|/ship|/review> defects=<n> fix-written=<n> rejected=<n> preferences=<n> (<YYYY-MM-DD>)
+- round: base=<FROM> tree=<TREE> kind=<full|delta> by=</polish|/ship|/review> defects=<n> fix-written=<n> rejected=<n> preferences=<n> preferences-applied=<n> (<YYYY-MM-DD>)
 ```
 
 - `by=` — the skill by its name from before this plugin, which `review-state` checks for: `/review` for `/work:review`, `/polish` for `/work:polish`, `/ship` for `/work:ship`.
@@ -140,6 +140,7 @@ Write records **only** with `review-state record`, the lines on stdin through a 
 - `fix-written=` — how many of those defects point at a line written after the change's **first recorded full review**: one that `git diff -U0 <tree of the first kind=full record with this base> <this tree>` shows as added (read the `+<start>,<count>` ranges of each hunk, in the file the finding names). That is mostly text earlier fixes wrote, but a hand edit made after the first review counts too. The first full review records 0, since nothing was written after it.
 - `rejected=` — of those defects, how many confirmation rejected (`fix/SKILL.md` step 1), re-marked `(preference)` ones included. `/work:ship` confirms nothing and records 0.
 - `preferences=` — open `(preference)` findings after the merge.
+- `preferences-applied=` — of those preferences, how many are applied: for a `/work:polish` full round, those confirmation kept; for `/work:review`, those the user picked that confirmation did not reject. A delta check applies none (its preferences are reported, never applied), and neither does `/work:ship`. With `rejected=`, it lets a summary say what each review fixed: the defects less those rejected, and these.
 
 **Who records, and when.** `/work:polish` and `/work:review` record each full review and each delta check once its findings are confirmed, so `rejected=` counts what confirmation rejected; `/work:ship` records its gate review once the review is complete, before evaluating it. A review that never completed (`fanout/SKILL.md` § 4) is not recorded, and neither is a gate that passed on a convergence record or was skipped, since no review ran.
 
