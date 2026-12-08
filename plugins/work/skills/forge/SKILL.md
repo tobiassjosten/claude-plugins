@@ -45,13 +45,12 @@ Whether these writes land in the working tree depends on the source, and that de
 
 ## 4. Summary
 
-Present, in the conversation:
+Present it in the conversation, keeping to the rule of silence as `/work:polish` § 4 does — what went as expected is said in a word or not at all, and a bullet with nothing in it is left out:
 
-- **Change** — the item worked, with its title linked, and what changed (files and areas). Name the tree it was made in: its path and branch for a linked worktree (`${CLAUDE_PLUGIN_ROOT}/docs/workspace-tree.md`), or in place in the main checkout.
-- **Rounds**, **Trend**, **Final round** and **Ledger** — `/work:polish`'s summary bullets as it gave them, including which of its endings applied (converged, with the `coverage=` grade it recorded; finished with open findings; stopped on an incomplete review; or stopped before the loop). Point at them rather than paraphrasing, which is how this mirror would drift. Say that `/work:ship` deletes the review directory after it pushes, and `/work:abandon` with a tree whose work is dropped, and that every other ending leaves it for the user to delete with `review-state clear`, run in the tree it belongs to: it removes the directory of whichever tree it runs in.
-- **Task marker** — the item this tree is bound to, by `ID` and `TITLE` (`task-marker get`), and its path, `$(git rev-parse --absolute-git-dir)/task.txt`. `/work:ship` clears it as its § 5 says; after any other ending — a hand `/work:commit`, or a dropped change — the user clears it (`task-marker clear`), or `/work:abandon` removes it with a tree whose work is dropped.
-- **Verification** — each check in `/work:polish`'s verification set, by name, and its state.
-- **Next step** — by how `/work:polish` ended:
+- **Change** — the item worked, with its title linked, and what changed (files and areas). Name the tree only when it is a linked worktree: its path and branch (`${CLAUDE_PLUGIN_ROOT}/docs/workspace-tree.md`).
+- **Review** — `/work:polish`'s **Outcome**, **Trend**, **Left for you** and **Transient history** as it gave them. Point at them rather than paraphrasing, which is how this mirror would drift.
+- **Verification checks** — passed, or each failing one by name (`/work:polish`'s set).
+- **Next step** — only the case that applies, by how `/work:polish` ended:
   - **Converged:** the item is in review; `/work:ship` reviews (or reuses the convergence record, unless § 3 wrote the tree), commits, publishes, and moves the item to done once the change is on the default branch. On a `coverage=delta` record, say that `/work:ship` would skip a full read of a tree no single review saw end to end, and that `/work:ship review` gets one.
   - **Finished with open findings:** they stand, and `/work:ship` blocks on any defect among them; fix them first. Preferences `/work:polish` only reported do not block; `/work:review` applies the ones worth applying.
   - **Stopped on an incomplete review:** the missing role's slice was never reviewed; run `/work:polish` again before shipping.
@@ -132,11 +131,11 @@ Do not poll; each agent notifies when it stops. When one returns questions, put 
 
 ### P6. Report the wave
 
-Per item: § 4's bullets, compacted, with its outcome. Then the wave: the items now in review and how to ship each — `/work:ship <id>` from this session, which enters the item's tree (`.claude/worktrees/<name>`), ships it there and leaves it again (`workspace-tree.md` § *Targeting a tree from the main checkout*), or a bare `/work:ship` from a session opened in that tree; `/work:polish <id>` gives it another round the same way. Within a wave the order is free, and each landing rebases onto what the previous one landed. Name the items still blocked and what unblocks them, and say that `/work:forge <project>` again, once this wave has shipped, starts the next — or runs the closing run when nothing is left. Each item's review directory lives in its own tree's git directory: name each by its path, per the rule below, and say that `review-state clear` removes it only when run in that tree.
+Per item: § 4's bullets, compacted, with its outcome. Then the wave: the items now in review and how to ship each — `/work:ship <id>` from this session, which enters the item's tree (`.claude/worktrees/<name>`), ships it there and leaves it again (`workspace-tree.md` § *Targeting a tree from the main checkout*), or a bare `/work:ship` from a session opened in that tree; `/work:polish <id>` gives it another round the same way. Within a wave the order is free, and each landing rebases onto what the previous one landed. Name the items still blocked and what unblocks them, and say that `/work:forge <project>` again, once this wave has shipped, starts the next — or runs the closing run when nothing is left.
 
 ## Rules
 
-- **However this skill ends, name the review directory.** Every exit — nothing to pick, the plan gate declined, or any of `/work:polish`'s endings carried into § 4 — names the review directory if it exists (`review-state dir`), says whether anything was written to it, and says who deletes it; and names the task marker when there is one, per the § 4 bullet. No marker exists before the plan is approved, so the early exits rarely have one.
+- **The review directory goes unmentioned**, as in `/work:polish`: `/work:ship` deletes it once it pushes, and `/work:abandon` with a tree whose work is dropped. The task marker likewise: `/work:ship` acts on it.
 - Honor every hard rule and project gate (`method.md` § *The hard rules*, the project's `CLAUDE.md`): plan approval before any file change, one item per tree and never a claimed one without the user's say-so — plus any stricter cap on items in progress the project sets — and never commit or push.
 - Fix autonomously within the change's scope; escalate anything that needs judgment — the fix policy and the escalations are `/work:polish`'s.
 - Scout fixes stay proportionate and adjacent — never a silent refactor of unrelated code.

@@ -10,6 +10,7 @@ The `tobiassjosten` Claude Code plugin marketplace. [README.md](README.md) cover
 - **Across plugins.** A plugin reaches another only through that plugin's skills and `bin/` commands, never by path into its files. Where it uses an optional plugin, it detects the absence and degrades rather than assuming it.
 - **Tracker-neutral.** Skills and hooks call `work-item` verbs and never name a tracker; tracker specifics live in a backend under `plugins/work/lib/workitem/backends/` and its mapping in `plugins/work/docs/mappings/`, which answers the fixed questions in that directory's README.
 - **Prose.** Markdown is never hard-wrapped; code comments wrap at 80 columns.
+- **Output.** A skill's report keeps to the rule of silence: what went as expected is said in a word or not at all, and a section with nothing in it is left out rather than filled with "none". It answers whether the run worked, how to fix it if not, and what comes next if so. It speaks of a project's checks as its verification checks, never by their commands, unless one failed.
 
 ## Verification
 
