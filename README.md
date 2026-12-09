@@ -10,7 +10,14 @@ One plugin, because its parts lean on each other's files throughout: shipping ru
 
 ## Install
 
-Register the marketplace and enable a plugin in a project's committed `.claude/settings.json`, so everyone working on it gets the same:
+Register the marketplace and install a plugin from the project's checkout, at project scope, so everyone working on it gets the same:
+
+```sh
+claude plugin marketplace add tobiassjosten/claude-plugins --scope project
+claude plugin install work@tobiassjosten --scope project
+```
+
+Inside a session, `/plugin marketplace add` and `/plugin install` do the same and ask for the scope. `--scope user` writes `~/.claude/settings.json` instead, and `--scope local` the uncommitted `.claude/settings.local.json`. The commands do not set `autoUpdate`, so add it by hand; the project's committed `.claude/settings.json` then holds:
 
 ```json
 {
@@ -27,6 +34,20 @@ Register the marketplace and enable a plugin in a project's committed `.claude/s
 ```
 
 The marketplace applies once the folder is trusted. A project-level `false` overrides a user-level `true`, and `.claude/settings.local.json` overrides both, for opting out of a project-enabled plugin on one machine.
+
+To move a project onto `work`, install it as above and run `/work:migrate`. A project that isolates its work in worktrees needs one detour: the project-scope settings are themselves a committed change, so they belong in a tree, and `/work:adhoc`, which opens one, needs the plugin first. So in the main checkout, both commands at local scope:
+
+```sh
+claude plugin marketplace add tobiassjosten/claude-plugins --scope local
+claude plugin install work@tobiassjosten --scope local
+```
+
+Then start `/work:adhoc`, run the two project-scope commands in the tree it opens, run `/work:migrate` there, and ship the tree. Last, undo the local scope in the main checkout, naming the scope each time — `marketplace remove` without one removes the declaration from every scope, the committed one included:
+
+```sh
+claude plugin uninstall work@tobiassjosten --scope local
+claude plugin marketplace remove tobiassjosten --scope local
+```
 
 `work` can equally be enabled user-wide, in `~/.claude/settings.json`, for its review and shipping commands everywhere. Tracked work is a separate opt-in: a project turns the method on by committing `.claude/work-item-source.json`, and without one the session-start hook says so in one line and the gates stay silent. See the [`work` README](plugins/work/README.md).
 
