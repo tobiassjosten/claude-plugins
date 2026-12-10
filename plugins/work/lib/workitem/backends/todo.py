@@ -274,6 +274,9 @@ class TodoBackend(Backend):
     def id_pattern(self):
         return re.escape(self.prefix) + r"-\d+"
 
+    def board_paths(self):
+        return (self.relpath,)
+
     def capabilities(self):
         out = super().capabilities()
         out["unsupported_states"] = {"in_progress": NO_CLAIM, "in_review": NO_CLAIM}

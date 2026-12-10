@@ -54,6 +54,12 @@ class Backend:
         raise Unsupported(f"{self.name} does not support {verb.replace('_', ' ')}",
                           instead=self.INSTEAD.get(verb))
 
+    def board_paths(self):
+        """The repository-relative files and directories the board is written
+        to, for a backend whose items live in the repository: its writes are
+        uncommitted changes the board skills leave for the user to commit."""
+        return ()
+
     def capabilities(self):
         return {
             "backend": self.name,

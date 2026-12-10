@@ -77,6 +77,9 @@ class FilesBackend(Backend):
         self.projects_dir = os.path.join(self.tree, config.options["projects_dir"])
         self.prefix = config.options["prefix"]
 
+    def board_paths(self):
+        return (self.config.options["dir"], self.config.options["projects_dir"])
+
     def id_pattern(self):
         return re.escape(self.prefix) + r"-\d+"
 

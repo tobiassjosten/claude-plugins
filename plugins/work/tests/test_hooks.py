@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -196,6 +198,200 @@ class SubagentStartTest(unittest.TestCase):
         self.assertNotIn("## Now", text)
 
 
+class StopNoticeTest(unittest.TestCase):
+    """The Stop hook's notice of a dirty main checkout, run as Claude Code
+    runs it."""
+
+    def setUp(self):
+        self.repo = support.Repo(backend="todo", worktree=True)
+        self.repo.write(self.repo.main, ".claude/workspace/provision", "#!/bin/sh\n")
+        self.commit()
+
+    def tearDown(self):
+        self.repo.cleanup()
+
+    def commit(self):
+        support.git(self.repo.main, "add", "-A")
+        support.git(self.repo.main, "commit", "-q", "-m", "setup")
+
+    def stop(self, tree=None, stdin=None):
+        """(exit code, the systemMessage or None)."""
+        payload = json.dumps({"cwd": tree or self.repo.main, "hook_event_name": "Stop"})
+        # Run from the fixture's root, outside every repository in it, so a
+        # payload without a cwd reaches neither its checkouts nor the
+        # developer's.
+        out = subprocess.run([sys.executable, os.path.join(support.HOOKS, "stop_notice.py")],
+                             input=payload if stdin is None else stdin, capture_output=True,
+                             text=True, cwd=self.repo.root,
+                             env=support.env(CLAUDE_PROJECT_DIR=self.repo.root))
+        return out.returncode, json.loads(out.stdout)["systemMessage"] if out.stdout.strip() else None
+
+    def stored(self):
+        return os.path.join(self.repo.main, ".git", hookctx.NOTICE_FILE)
+
+    def test_a_dirty_unbound_main_checkout_is_noticed_once(self):
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        code, message = self.stop()
+        self.assertEqual(code, 0)
+        self.assertIn("`new.txt`", message)
+        self.assertIn("run `/work:adhoc <description>` or `/work:next`: either asks whether these "
+                      "files are that work and, if they are, continues it in place in the main "
+                      "checkout; otherwise discard them.", message)
+        self.assertNotIn("won't publish", message)
+        self.assertEqual(self.stop(), (0, None), "the same dirty set is not reported again")
+
+    def test_a_changed_dirty_set_is_noticed_again(self):
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.stop()
+        self.repo.write(self.repo.main, ".gitignore", "changed\n")
+        _, message = self.stop()
+        self.assertIn("`.gitignore`", message)
+        self.assertIn("`new.txt`", message)
+
+    def test_a_clean_tree_is_silent_and_resets(self):
+        path = self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.stop()
+        self.assertTrue(os.path.isfile(self.stored()))
+        os.remove(path)
+        self.assertEqual(self.stop(), (0, None))
+        self.assertFalse(os.path.exists(self.stored()))
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertIn("`new.txt`", self.stop()[1], "the same set dirtied again is reported again")
+
+    def test_many_paths_are_cut_short(self):
+        for n in range(8):
+            self.repo.write(self.repo.main, f"f{n}.txt", "x\n")
+        _, message = self.stop()
+        self.assertIn("`f4.txt` and 3 more", message)
+        self.assertNotIn("f5.txt", message)
+
+    def test_a_rename_names_its_new_path(self):
+        support.git(self.repo.main, "mv", ".gitignore", "renamed")
+        _, message = self.stop()
+        self.assertIn("`renamed`", message)
+        self.assertNotIn("`.gitignore`", message)
+
+    def test_a_bound_main_checkout_is_silent(self):
+        self.repo.mark(self.repo.main, "T-1", "A task")
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_an_ad_hoc_main_checkout_is_silent(self):
+        self.repo.mark(self.repo.main, "fix-typo", "Fix a typo", source="adhoc")
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_a_linked_worktree_is_silent(self):
+        self.repo.write(self.repo.worktree, "new.txt", "x\n")
+        self.repo.write(self.repo.worktree, ".claude/workspace/provision", "#!/bin/sh\n")
+        self.assertEqual(self.stop(self.repo.worktree), (0, None))
+
+    def test_a_project_that_does_not_isolate_is_silent(self):
+        support.git(self.repo.main, "rm", "-q", ".claude/workspace/provision")
+        support.git(self.repo.main, "commit", "-q", "-m", "no isolation")
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_a_claude_md_about_worktrees_isolates(self):
+        support.git(self.repo.main, "rm", "-q", ".claude/workspace/provision")
+        self.repo.write(self.repo.main, "CLAUDE.md", "Work every change in its own git Worktree.\n")
+        self.commit()
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertIn("`new.txt`", self.stop()[1])
+
+    def test_no_binding_is_silent(self):
+        support.git(self.repo.main, "rm", "-q", ".claude/work-item-source.json")
+        support.git(self.repo.main, "commit", "-q", "-m", "unbind")
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_an_untracked_file_counts_when_status_hides_them(self):
+        support.git(self.repo.main, "config", "status.showUntrackedFiles", "no")
+        self.repo.write(self.repo.main, "deep/new.txt", "x\n")
+        self.assertIn("`deep/new.txt`", self.stop()[1])
+
+    def test_a_git_failure_is_silent_and_keeps_the_stored_set(self):
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.stop()
+        with open(self.stored()) as f:
+            before = f.read()
+        with open(os.path.join(self.repo.main, ".git", "index"), "wb") as f:
+            f.write(b"not an index")
+        self.assertEqual(self.stop(), (0, None))
+        with open(self.stored()) as f:
+            self.assertEqual(f.read(), before, "a failing git is not a clean checkout")
+
+    def test_an_integrate_hook_point_isolates(self):
+        support.git(self.repo.main, "mv", ".claude/workspace/provision", ".claude/workspace/integrate")
+        self.commit()
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertIn("`new.txt`", self.stop()[1])
+
+    def test_an_agents_md_about_worktrees_isolates(self):
+        support.git(self.repo.main, "rm", "-q", ".claude/workspace/provision")
+        self.repo.write(self.repo.main, "AGENTS.md", "Tasks are worked in worktrees.\n")
+        self.commit()
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertIn("`new.txt`", self.stop()[1])
+
+    def test_a_dangling_hook_point_does_not_isolate(self):
+        support.git(self.repo.main, "rm", "-q", ".claude/workspace/provision")
+        os.makedirs(os.path.join(self.repo.main, ".claude", "workspace"), exist_ok=True)
+        os.symlink("missing", os.path.join(self.repo.main, ".claude", "workspace", "provision"))
+        self.commit()
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_an_invalid_binding_is_silent(self):
+        self.repo.write(self.repo.main, ".claude/work-item-source.json", '{"version": 1}')
+        self.commit()
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_an_unreadable_marker_is_silent(self):
+        os.makedirs(os.path.join(self.repo.main, ".git", "task.txt"))
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertEqual(self.stop(), (0, None))
+
+    def test_a_marker_that_backs_nothing_is_noticed(self):
+        with open(os.path.join(self.repo.main, ".git", "task.txt"), "w") as f:
+            f.write("SOURCE: todo\nTITLE: no id\n")
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertIn("`new.txt`", self.stop()[1], "as the edit gate refuses edits there")
+
+    def test_a_path_with_a_space_is_named_as_is(self):
+        self.repo.write(self.repo.main, "a b.txt", "x\n")
+        self.assertIn("`a b.txt`", self.stop()[1])
+
+    def test_an_unwritable_store_still_notices(self):
+        os.makedirs(self.stored())
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        self.assertIn("`new.txt`", self.stop()[1])
+
+    def test_the_todo_board_is_left_out(self):
+        self.repo.write(self.repo.main, "TODO.md", "- [ ] T-1 Filed by /work:add\n")
+        self.assertEqual(self.stop(), (0, None))
+        self.repo.write(self.repo.main, "new.txt", "x\n")
+        _, message = self.stop()
+        self.assertIn("`new.txt`", message)
+        self.assertNotIn("TODO.md", message)
+
+    def test_a_files_board_is_left_out(self):
+        self.repo.configure("files")
+        self.commit()
+        self.repo.write(self.repo.main, "work/W-1.md", "# Filed\n")
+        self.repo.write(self.repo.main, "work/projects/p.md", "# Project\n")
+        self.assertEqual(self.stop(), (0, None))
+        self.repo.write(self.repo.main, "workshop.txt", "x\n")
+        _, message = self.stop()
+        self.assertIn("`workshop.txt`", message, "a sibling sharing the prefix is not the board")
+        self.assertNotIn("W-1.md", message)
+
+    def test_outside_a_repository_and_bad_input_are_silent(self):
+        self.assertEqual(self.stop(self.repo.root), (0, None))
+        self.assertEqual(self.stop(stdin="not json"), (0, None))
+
+
 class WiringTest(unittest.TestCase):
     """hooks.json wires exactly these scripts, and each one exists."""
 
@@ -222,6 +418,7 @@ class WiringTest(unittest.TestCase):
             "SubagentStart": ["hooks/subagent_start.py"],
             "PreToolUse": [("ExitPlanMode", "hooks/plan_gate.py"),
                            ("Write|Edit|NotebookEdit", "hooks/edit_gate.py")],
+            "Stop": ["hooks/stop_notice.py"],
         })
 
     def test_cli_is_executable(self):

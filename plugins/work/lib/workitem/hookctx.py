@@ -16,11 +16,16 @@ In every state a main checkout also lists the task trees under
 .claude/worktrees/ still holding work, so a clean main checkout does not read as
 nothing to ship.
 
+It also holds what the Stop hook says (stop_notice): a dirty, unbound main
+checkout of a project that isolates its work in trees, left by Bash writes the
+edit gate cannot see.
+
 Tracker text is folded to one printable line before it is injected: a title is
 free text from whoever filed the item, and a newline in it could forge lines
 shaped like this hook's own directives (ported from Lumus's inflight_tasks.py).
 """
 
+import hashlib
 import json
 import os
 import re
@@ -360,6 +365,142 @@ def subagent_start(payload):
     return rules(cfg)
 
 
+# -- stop ----------------------------------------------------------------------
+
+WORKSPACE_HOOK_POINTS = (os.path.join(".claude", "workspace", "provision"),
+                         os.path.join(".claude", "workspace", "integrate"))
+ISOLATES_RE = re.compile(r"\bworktrees?\b", re.I)
+
+
+def isolates(tree):
+    """True when the project works its tasks in trees, approximating
+    docs/workspace-tree.md step 2: a workspace hook-point, or a CLAUDE.md or
+    AGENTS.md at the tree's root that mentions worktrees. That is a word match,
+    so a doc that mentions them only to reject them counts too, and docs those
+    point to are not read."""
+    if any(os.path.exists(os.path.join(tree, point)) for point in WORKSPACE_HOOK_POINTS):
+        return True
+    for doc in ("CLAUDE.md", "AGENTS.md"):
+        try:
+            with open(os.path.join(tree, doc), encoding="utf-8") as f:
+                if ISOLATES_RE.search(f.read()):
+                    return True
+        except (OSError, UnicodeDecodeError):
+            continue
+    return False
+
+
+def dirty_paths(tree):
+    """[(status record, path)] for everything uncommitted in `tree`, untracked
+    files included even under status.showUntrackedFiles=no; None when git
+    fails. The repository's core.fsmonitor command is not run, and no optional
+    lock is taken, so the session's own git never waits on this hook."""
+    try:
+        run = subprocess.run(["git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", tree,
+                              "status", "--porcelain", "-z", "--untracked-files=all"],
+                             capture_output=True, text=True, errors="surrogateescape", timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if run.returncode != 0:
+        return None
+    out, records = [], iter(run.stdout.split("\0"))
+    for record in records:
+        if len(record) < 4:
+            continue
+        out.append((record, record[3:]))
+        if "R" in record[:2] or "C" in record[:2]:
+            next(records, None)  # a rename's or copy's source
+    return out
+
+
+def board_paths(cfg):
+    """The repository-relative paths the binding's board is written to: none
+    for a tracker outside the repository, or a backend that cannot be built."""
+    try:
+        return tuple(os.path.normpath(p).replace(os.sep, "/") for p in for_config(cfg).board_paths())
+    except WorkItemError:
+        return ()
+
+
+def _on_board(path, board):
+    return any(path == p or path.startswith(p.rstrip("/") + "/") for p in board)
+
+
+# The file in the main checkout's git dir, beside its task marker, holding the
+# hash of the dirty set last reported, so a notice fires once per set.
+NOTICE_FILE = "dirty-notice"
+SHOWN_PATHS = 5
+
+
+def dirty_message(paths):
+    shown = ", ".join(f"`{one_line(path)}`" for path in paths[:SHOWN_PATHS])
+    if len(paths) > SHOWN_PATHS:
+        shown += f" and {len(paths) - SHOWN_PATHS} more"
+    return (f"The main checkout has uncommitted changes that no work item or ad hoc mode backs: "
+            f"{shown}. Writes through Bash pass the edit gate unseen, and these changes are in no "
+            "tree, so a new tree won't contain them and shipping a tree won't carry them. To keep "
+            "them, run `/work:adhoc <description>` or `/work:next`: either asks whether these files "
+            "are that work and, if they are, continues it in place in the main checkout; otherwise "
+            "discard them.")
+
+
+def stop_notice(payload):
+    """The Stop notice for a dirty main checkout, or "". Only in a session in
+    the main checkout of a project with a valid binding that isolates its work
+    in trees, while that checkout is bound to nothing: an item or ad hoc mode
+    there is in-place work the method sanctions. The board's own files, for a
+    backend that names them (board_paths), are left out: the board skills
+    write them there on purpose, for the user to commit. Reporting the shared
+    checkout from every tree's session would echo one session's work into every
+    other's every turn, and a notice that fires constantly is one nobody reads;
+    the cost is that a Bash write from a tree is reported at the next
+    main-checkout session's Stop. For the same reason it reports a dirty set
+    once, and again only once the set changes or the checkout has been clean
+    between."""
+    tree = session_tree(payload)
+    git_dir = gitutil.git_dir(tree)
+    if not git_dir or git_dir != gitutil.common_dir(tree):
+        return ""
+    cfg = configmod.load_valid(tree)
+    if cfg is None or not isolates(tree):
+        return ""
+    fields = marker.in_git_dir(git_dir)
+    if fields is None or marker.backs(fields):
+        return ""
+    status = dirty_paths(tree)
+    if status is None:
+        return ""
+    board = board_paths(cfg)
+    status = [(record, path) for record, path in status if not _on_board(path, board)]
+    paths = [path for _, path in status]
+    raw = "\0".join(record for record, _ in status)
+    stored = os.path.join(git_dir, NOTICE_FILE)
+    if not paths:
+        try:
+            os.remove(stored)
+        except OSError:
+            pass
+        return ""
+    digest = hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest() + "\n"
+    try:
+        with open(stored, encoding="utf-8") as f:
+            if f.read() == digest:
+                return ""
+    except (OSError, UnicodeDecodeError):
+        pass
+    tmp = f"{stored}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(digest)
+        os.replace(tmp, stored)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return dirty_message(paths)
+
+
 # Where a status line finds `work-status`: Claude Code gives the status line
 # command neither CLAUDE_PLUGIN_ROOT nor, as documented, the plugin's bin/ on
 # PATH, and an installed plugin's directory changes with every version.
@@ -395,3 +536,10 @@ def emit(event, text):
     if not text:
         return ""
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}})
+
+
+def system_message(text):
+    """A Stop hook's output: a notice shown to the user, which never blocks."""
+    if not text:
+        return ""
+    return json.dumps({"systemMessage": text})
