@@ -84,6 +84,12 @@ def is_adhoc(fields):
     return fields.get("SOURCE", "").lower() == ADHOC
 
 
+def backs(fields):
+    """True when a tree's marker backs edits there: it names an item, or puts
+    the tree in ad hoc mode. A marker with neither backs nothing."""
+    return bool(fields.get("ID")) or is_adhoc(fields)
+
+
 def tree_of(fields):
     """The work tree a marker from `all_trees` belongs to, or None when that
     cannot be told (a linked tree whose gitdir file is unreadable or empty)."""

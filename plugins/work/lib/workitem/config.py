@@ -197,3 +197,14 @@ def load(tree):
     if errors:
         raise ValueError("; ".join(errors))
     return Config(data, tree)
+
+
+def load_valid(tree):
+    """The tree's Config, or None when it has no binding or an invalid one:
+    what the hooks that stay silent without a valid binding ask."""
+    if not exists(tree):
+        return None
+    try:
+        return load(tree)
+    except (ValueError, OSError):
+        return None

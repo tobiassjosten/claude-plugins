@@ -21,7 +21,9 @@ plan gate  (ExitPlanMode) — an approved plan's first step is its bookkeeping,
 Both deny through permissionDecision rather than an exit code, read no network
 and fail open: no binding, an invalid one, an unreadable payload or a failing
 git call means silence. The known gap is Bash: `sed -i` or a redirect writes
-past the edit gate, and the rules still apply to it.
+past the edit gate, and the rules still apply to it. What such a write leaves
+in an unbound main checkout of a project that isolates its work in trees is
+reported at the end of the turn by the Stop notice (hookctx.stop_notice).
 """
 
 import os
@@ -60,16 +62,6 @@ def deny(reason):
 def _tool_input(payload):
     value = payload.get("tool_input")
     return value if isinstance(value, dict) else {}
-
-
-def _config(tree):
-    """The tree's binding, or None when it has none or an invalid one."""
-    if not configmod.exists(tree):
-        return None
-    try:
-        return configmod.load(tree)
-    except (ValueError, OSError):
-        return None
 
 
 def _inside(top, path):
@@ -142,10 +134,10 @@ def edit_decision(payload):
     common, own_git_dir = gitutil.common_dir(directory), gitutil.git_dir(top)
     if not common or not own_git_dir or _inside(common, path):
         return None
-    if _config(top) is None or _ignored(top, path):
+    if configmod.load_valid(top) is None or _ignored(top, path):
         return None
     fields = marker.in_git_dir(own_git_dir)
-    if fields is None or fields.get("ID") or marker.is_adhoc(fields):
+    if fields is None or marker.backs(fields):
         return None
     return deny(
         f"{path} is in {top}, which is bound to no work item, and the work method backs every "
@@ -216,7 +208,7 @@ def plan_decision(payload):
     if not isinstance(plan, str) or not plan.strip():
         return None
     tree = session_tree(payload)
-    cfg = _config(tree)
+    cfg = configmod.load_valid(tree)
     git_dir = gitutil.git_dir(tree) if cfg else ""
     if not git_dir:
         return None
