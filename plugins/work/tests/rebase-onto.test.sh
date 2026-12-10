@@ -100,5 +100,14 @@ check 1 "$status" "a conflict stops the rebase with git's status"
 check yes "$(grep -q '^<<<<<<<' seq.md && echo yes || echo no)" "and leaves the markers in place, the recorded resolution not replayed"
 git rebase --abort
 
+# diff3 markers whatever the repository's own conflict style: the ancestor
+# section is what docs/rebase.md classifies a hunk against.
+git config merge.conflictStyle merge
+run origin/main
+check 1 "$status" "a conflict stops the rebase under a repository's merge style"
+check yes "$(grep -q '^||||||| ' seq.md && echo yes || echo no)" "and its markers carry the ancestor section"
+check yes "$(grep -qx 'v=3' seq.md && echo yes || echo no)" "holding the ancestor's line"
+git rebase --abort
+
 echo "rebase-onto.test.sh: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

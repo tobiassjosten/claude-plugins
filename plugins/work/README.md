@@ -106,7 +106,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 - `review-diff` — prepares a diff for review (`--tree` prints the working tree's snapshot hash, `--target` the publish target, `--transient` history a push would carry unread).
 - `review-state` — reads and writes the review directory, its ledger and its round records.
 - `push-runs` — finds the GitHub workflow runs a push started, and watches one.
-- `rebase-onto` — rebases onto an `origin/` ref with rerere off, taking no other option: the one rebase `/work:ship` is allowed to start.
+- `rebase-onto` — rebases onto an `origin/` ref with rerere off and diff3 conflict markers, taking no other option: the one rebase `/work:ship` is allowed to start.
 - `undeclared-ignored` — lists the gitignored entries removing a tree would delete that nothing declares disposable: what `/work:ship` asks about before it removes a tree.
 - `work-status` — the work segment for a status line (below).
 

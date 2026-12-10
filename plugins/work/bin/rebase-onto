@@ -8,8 +8,10 @@
 # `git rebase origin/*` would match any options appended after the ref, such as
 # `--exec <command>` or `-X theirs`, so ship is granted this command instead. It
 # takes exactly one argument, a ref under origin/ that git's own rules accept,
-# and runs exactly `git -c rerere.enabled=false rebase <ref>`: rerere off, so a
-# resolution recorded earlier is never replayed unread.
+# and runs exactly
+# `git -c rerere.enabled=false -c merge.conflictStyle=diff3 rebase <ref>`:
+# rerere off, so a resolution recorded earlier is never replayed unread, and
+# diff3 markers, so a conflict shows the common ancestor between the two sides.
 #
 # Exit status: git's own once the rebase runs (non-zero when it stops on a
 # conflict); 2 bad usage, without running anything.
@@ -28,4 +30,4 @@ origin/?*) ;;
 esac
 git check-ref-format "refs/remotes/$1" || die "not a ref name: $1"
 
-exec git -c rerere.enabled=false rebase "$1"
+exec git -c rerere.enabled=false -c merge.conflictStyle=diff3 rebase "$1"
