@@ -201,15 +201,16 @@ class LinearBackend(Backend):
     def setup_missing(self):
         """The workflow states and project statuses the binding names that the
         team or the workspace lacks. None is created: a team's workflow is an
-        admin's to change."""
+        admin's to change. A team the key cannot see raises, once."""
+        self._team_id()
         out = []
-        for kind, states, find in (("workflow_state", ITEM_STATES, self._state_id),
-                                   ("project_status", PROJECT_STATES, self._status_id)):
+        for kind, states, names, find in (
+                ("workflow_state", ITEM_STATES, self.state_names, self._state_id),
+                ("project_status", PROJECT_STATES, self.status_names, self._status_id)):
             for state in states:
                 try:
                     find(state)
                 except Usage as e:
-                    names = self.state_names if kind == "workflow_state" else self.status_names
                     out.append({"kind": kind, "name": names.get(state, ""), "for": state,
                                 "creatable": False,
                                 "how": e.message + "; add it in Linear's settings, or map the "

@@ -74,9 +74,11 @@ class Backend:
     def setup_missing(self):
         """What the tracker lacks for this binding: one record per missing
         thing, {"kind", "name", "for", "creatable", "how"} — `for` the method
-        state it serves, `creatable` whether create_missing() can add it, `how`
-        what a person does otherwise. A source with no vocabulary of its own
-        lacks nothing."""
+        state it serves (None for a record that serves no single state),
+        `creatable` whether create_missing() can add it, `how` what a person
+        does otherwise. A source with no vocabulary of its own lacks nothing.
+        A binding target that cannot be read — the team or the repository the
+        binding names — raises its error rather than being reported missing."""
         return []
 
     def create_missing(self, missing):

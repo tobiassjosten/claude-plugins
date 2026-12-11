@@ -527,8 +527,16 @@ class PrepareTest(LinearCase):
         self.assertEqual(result["created"], [])
         self.assertEqual([(m["kind"], m["name"], m["for"]) for m in result["missing"]],
                          [("workflow_state", "QA", "in_review"), ("project_status", "Soon", "next")])
-        self.assertTrue(all(name.startswith("WorkItem") and not name.startswith(("WorkItemCreate", "WorkItemUpdate"))
-                            for name, _ in self.fake.calls[before:]))
+        self.assertEqual({name for name, _ in self.fake.calls[before:]},
+                         {"WorkItemTeam", "WorkItemProjectStatuses"})
+
+    def test_a_team_it_cannot_see_is_one_error(self):
+        self.repo.write(self.tree, ".claude/work-item-source.json", json.dumps(binding(team="NOPE")))
+        before = len(self.fake.calls)
+        code, body = self.run_cli("prepare", "--check")
+        self.assertEqual((code, body["error"]), (errors.USAGE, "usage"))
+        self.assertIn("no Linear team 'NOPE' is visible", body["message"])
+        self.assertEqual([name for name, _ in self.fake.calls[before:]], ["WorkItemTeam"])
 
 
 class TransportFailuresTest(LinearCase):
