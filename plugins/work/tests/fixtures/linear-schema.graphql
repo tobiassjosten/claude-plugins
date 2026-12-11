@@ -39,7 +39,7 @@ type Mutation {
   projectUpdate(id: String! input: ProjectUpdateInput!): ProjectPayload!
 }
 
-type Issue {
+type Issue implements Node {
   addedToCycleAt: DateTime
   addedToProjectAt: DateTime
   addedToTeamAt: DateTime
@@ -132,7 +132,7 @@ type PageInfo {
   startCursor: String
 }
 
-type WorkflowState {
+type WorkflowState implements Node {
   archivedAt: DateTime
   color: String!
   createdAt: DateTime!
@@ -153,7 +153,7 @@ type WorkflowStateConnection {
   pageInfo: PageInfo!
 }
 
-type Team {
+type Team implements Node {
   activeCycle: Cycle
   aiDiscussionSummariesEnabled: Boolean!
   aiThreadSummariesEnabled: Boolean!
@@ -214,10 +214,12 @@ type Team {
   name: String!
   organization: Organization!
   parent: Team
+  pinnedResources: [TeamPinnedResource!]!
   private: Boolean!
   projects(after: String before: String filter: ProjectFilter first: Int includeArchived: Boolean includeSubTeams: Boolean = false last: Int orderBy: PaginationOrderBy sort: [ProjectSortInput!]): ProjectConnection!
   releasePipelines(after: String before: String filter: ReleasePipelineFilter first: Int includeArchived: Boolean last: Int orderBy: PaginationOrderBy): ReleasePipelineConnection!
   requirePriorityToLeaveTriage: Boolean!
+  resourceSections: [TeamResourceSection!]!
   retiredAt: DateTime
   reviewWorkflowState: WorkflowState
   scimGroupName: String
@@ -249,7 +251,7 @@ type TeamConnection {
   pageInfo: PageInfo!
 }
 
-type User {
+type User implements Node {
   active: Boolean!
   admin: Boolean!
   app: Boolean!
@@ -292,7 +294,7 @@ type User {
   url: String!
 }
 
-type Project {
+type Project implements Node {
   archivedAt: DateTime
   attachments(after: String before: String first: Int includeArchived: Boolean last: Int orderBy: PaginationOrderBy): ProjectAttachmentConnection!
   autoArchivedAt: DateTime
@@ -374,7 +376,7 @@ type ProjectConnection {
   pageInfo: PageInfo!
 }
 
-type ProjectStatus {
+type ProjectStatus implements Node {
   archivedAt: DateTime
   color: String!
   createdAt: DateTime!
@@ -393,7 +395,7 @@ type ProjectStatusConnection {
   pageInfo: PageInfo!
 }
 
-type Comment {
+type Comment implements Node {
   agentSession: AgentSession
   archivedAt: DateTime
   body: String!
@@ -439,7 +441,7 @@ type CommentConnection {
   pageInfo: PageInfo!
 }
 
-type IssueRelation {
+type IssueRelation implements Node {
   archivedAt: DateTime
   createdAt: DateTime!
   id: ID!
@@ -479,7 +481,7 @@ type IssueRelationPayload {
   success: Boolean!
 }
 
-type DeletePayload {
+type DeletePayload implements ArchivePayload {
   entityId: String!
   lastSyncId: Float!
   success: Boolean!
@@ -742,6 +744,8 @@ input IssueCreateInput {
   projectMilestoneId: String
   referenceCommentId: String
   releaseIds: [String!]
+  slaBreachesAt: DateTime
+  slaStartedAt: DateTime
   slaType: SLADayCountType
   sortOrder: Float
   sourceCommentId: String
@@ -775,6 +779,8 @@ input IssueUpdateInput {
   releaseIds: [String!]
   removedLabelIds: [String!]
   removedReleaseIds: [String!]
+  slaBreachesAt: DateTime
+  slaStartedAt: DateTime
   slaType: SLADayCountType
   snoozedById: String
   snoozedUntilAt: DateTime
@@ -898,7 +904,7 @@ enum PaginationOrderBy {
   updatedAt
 }
 
-type IssueLabel {
+type IssueLabel implements Node {
   archivedAt: DateTime
   children(after: String before: String filter: IssueLabelFilter first: Int includeArchived: Boolean last: Int orderBy: PaginationOrderBy): IssueLabelConnection!
   color: String!

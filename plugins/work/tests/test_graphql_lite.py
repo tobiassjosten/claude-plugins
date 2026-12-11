@@ -1,10 +1,12 @@
-"""The schema checker and the fake hold the backend to what Linear accepts, so
-they are tested too: a check that passes everything would vouch for nothing."""
+"""The schema checker and the fakes hold the backends to what their trackers
+accept, so they are tested too: a check that passes everything would vouch for
+nothing."""
 
 import unittest
 
 import support  # noqa: F401
 import graphql_lite
+from github_fake import SCHEMA as GITHUB
 from linear_fake import FakeLinear
 
 SCHEMA = graphql_lite.Schema()
@@ -80,6 +82,39 @@ class ValidateTest(unittest.TestCase):
             graphql_lite.parse("query Q { viewer { id }")
 
 
+class FragmentTest(unittest.TestCase):
+    """Inline fragments on GitHub's unions and interfaces, which its schema
+    subset keeps for this."""
+
+    def errors(self, query, variables=None):
+        return graphql_lite.validate(GITHUB, graphql_lite.parse(query), variables or {})
+
+    OWNER = "query Q($login: String!) { repositoryOwner(login: $login) { %s } }"
+    FIELD = ('query Q($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) '
+             '{ issue(number: $n) { projectItems(first: 1) { nodes '
+             '{ fieldValueByName(name: "Status") { %s } } } } } }')
+    REPO = {"o": "acme", "r": "app", "n": 1}
+
+    def test_a_fragment_on_a_type_the_interface_may_be(self):
+        self.assertEqual(self.errors(self.OWNER % "login ... on User { name }", {"login": "x"}), [])
+        self.assertEqual(self.errors(self.FIELD % "... on ProjectV2ItemFieldSingleSelectValue "
+                                     "{ name }", self.REPO), [])
+
+    def test_a_fragment_on_a_type_outside_the_subset(self):
+        self.assertEqual(self.errors(self.OWNER % "... on Nope { login }", {"login": "x"}),
+                         ["Q.repositoryOwner(... on Nope): type Nope is not in the schema subset"])
+
+    def test_a_fragment_that_can_never_match(self):
+        self.assertEqual(self.errors(self.OWNER % "... on Milestone { title }", {"login": "x"}),
+                         ["Q.repositoryOwner(... on Milestone): Milestone can never be a "
+                          "RepositoryOwner"])
+
+    def test_a_union_is_selected_through_a_fragment(self):
+        self.assertEqual(self.errors(self.FIELD % "id", self.REPO),
+                         ["Q.repository.issue.projectItems.nodes.fieldValueByName.id: "
+                          "ProjectV2ItemFieldValue is a union; select through a fragment"])
+
+
 class ExecuteTest(unittest.TestCase):
     def run_op(self, query, root, variables=None):
         return graphql_lite.execute(graphql_lite.parse(query), root, variables or {})
@@ -95,6 +130,23 @@ class ExecuteTest(unittest.TestCase):
                           {"f": {"key": {"eq": "A"}}})
         self.assertEqual(got, {"teams": {"nodes": [{"key": "A"}, {"key": "B"}]}})
         self.assertEqual(seen, [{"filter": {"key": {"eq": "A"}}, "first": 2}])
+
+    def test_fragments_apply_by_typename(self):
+        query = ("query Q($login: String!) { repositoryOwner(login: $login) "
+                 "{ login ... on User { name } ... on Organization { description } } }")
+        user = {"repositoryOwner": {"__typename": "User", "login": "ann", "name": "Ann",
+                                    "description": "unused"}}
+        self.assertEqual(self.run_op(query, user, {"login": "ann"}),
+                         {"repositoryOwner": {"login": "ann", "name": "Ann"}})
+
+    def test_a_fragment_on_an_interface_applies_through_the_schema(self):
+        op = graphql_lite.parse("query Q($login: String!) { repositoryOwner(login: $login) "
+                                "{ ... on RepositoryOwner { login } } }")
+        root = {"repositoryOwner": {"__typename": "User", "login": "ann"}}
+        self.assertEqual(graphql_lite.execute(op, root, {"login": "ann"}, GITHUB),
+                         {"repositoryOwner": {"login": "ann"}})
+        self.assertEqual(graphql_lite.execute(op, root, {"login": "ann"}),
+                         {"repositoryOwner": {}}, "without a schema, no interface is known")
 
 
 class FakeTest(unittest.TestCase):

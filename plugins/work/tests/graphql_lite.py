@@ -1,13 +1,13 @@
-"""Just enough GraphQL to keep the linear backend honest without Linear.
+"""Just enough GraphQL to keep the backends honest without their trackers.
 
-Parses the subset of the query language the backend writes — named operations,
+Parses the subset of the query language the backends write — named operations,
 variables, nested fields with arguments, inline fragments on a union's or an
 interface's types, no aliases, named fragments or directives — checks an
 operation and its variables against a schema subset (Linear's in
 fixtures/linear-schema.graphql by default, GitHub's in
 fixtures/github-schema.graphql), and projects a fake's answer onto exactly the
 fields the operation selected, so a backend reading a field it never asked for
-fails here as it would against Linear. Imported, never collected.
+fails here as it would against the tracker. Imported, never collected.
 """
 
 import os
@@ -214,7 +214,6 @@ class Schema:
                     args = {name: optional(type_ref, default) for name, type_ref, default
                             in re.findall(r"(\w+): (\S+)( = \S+)?", m.group(2) or "")}
                     current[1][m.group(1)] = (optional(m.group(3), m.group(4)), args)
-
 
     def applies(self, on, type_name):
         """Whether a fragment on `on` applies to a value of type `type_name`."""
