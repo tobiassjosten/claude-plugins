@@ -32,11 +32,37 @@ class SessionStartTest(unittest.TestCase):
         code, text = self.start()
         self.assertEqual(code, 0)
         self.assertIn("no work-item binding (.claude/work-item-source.json)", text)
-        for signal in ("a TODO.md", "a Backlog.md board", "a linear server in .mcp.json", "CLAUDE.md mentions Jira"):
+        for signal in ("a TODO.md", "a Backlog.md board", "a Linear server in .mcp.json", "CLAUDE.md mentions Jira"):
             self.assertIn(signal, text)
         self.assertIn(os.path.join(support.PLUGIN, "docs", "setup.md"), text)
         self.assertIn("/work:migrate", text)
         self.assertEqual(text.count("\n"), 0, "one line, not a brief")
+
+    def test_github_is_a_signal_only_as_a_tracker(self):
+        self.repo.write(self.repo.main, "README.md", "Source at https://github.com/o/r.\n")
+        _, text = self.start()
+        self.assertNotIn("GitHub", text)
+        self.repo.write(self.repo.main, ".mcp.json", json.dumps({"mcpServers": {"docs": {
+            "command": "uvx", "args": ["--from", "git+https://github.com/o/docs-mcp", "docs"],
+            "env": {"GITHUB_TOKEN": "ghp_x"}}}}))
+        _, text = self.start()
+        self.assertNotIn("github", text.lower())
+        # Each way of naming a GitHub server is a signal on its own: the
+        # server's key, the hosted server's URL, the server's binary.
+        for server in ({"github": {"command": "npx",
+                                   "args": ["@modelcontextprotocol/server-github"]}},
+                       {"copilot": {"url": "https://api.githubcopilot.com/mcp/"}},
+                       {"gh": {"command": "docker",
+                               "args": ["run", "ghcr.io/github/github-mcp-server"]}}):
+            self.repo.write(self.repo.main, ".mcp.json", json.dumps({"mcpServers": server}))
+            _, text = self.start()
+            self.assertIn("a GitHub server in .mcp.json", text, server)
+        for doc, line in (("CLAUDE.md", "Work is tracked in GitHub Issues.\n"),
+                          ("AGENTS.md", "Plans live on GitHub Projects.\n")):
+            self.repo.write(self.repo.main, doc, line)
+            _, text = self.start()
+            self.assertIn(f"{doc} mentions GitHub", text)
+        self.assertNotIn("README.md mentions GitHub", text)
 
     def test_no_binding_without_signals(self):
         _, text = self.start()

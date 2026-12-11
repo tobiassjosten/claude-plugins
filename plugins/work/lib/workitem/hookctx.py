@@ -64,9 +64,19 @@ def session_tree(payload):
 
 # -- setup ---------------------------------------------------------------------
 
+# Per tracker: its name, what marks its server in .mcp.json, and what marks it
+# in the docs. GitHub's patterns name the server and the tracker rather than
+# the site, since a README or an MCP server's install URL may link to
+# github.com; a server is a key holding an object, so an env key such as
+# GITHUB_TOKEN is not one.
 TRACKER_WORDS = {
-    "linear": re.compile(r"\blinear\b", re.I),
-    "jira": re.compile(r"\b(jira|atlassian)\b", re.I),
+    "linear": ("Linear", re.compile(r"\blinear\b", re.I),
+               re.compile(r"\blinear\b", re.I)),
+    "jira": ("Jira", re.compile(r"\b(jira|atlassian)\b", re.I),
+             re.compile(r"\b(jira|atlassian)\b", re.I)),
+    "github": ("GitHub", re.compile(r'"github[\w-]*"\s*:\s*\{|github-mcp-server|'
+                                    r"api\.githubcopilot\.com", re.I),
+               re.compile(r"\bgithub\s+(issues|projects)\b", re.I)),
 }
 TASK_DIRS = ("docs/plan", "docs/plans", "docs/tasks", "tasks", "work", "plans")
 
@@ -85,9 +95,9 @@ def signals(tree):
     try:
         with open(os.path.join(tree, ".mcp.json"), encoding="utf-8") as f:
             mcp = f.read()
-        for tracker, word in TRACKER_WORDS.items():
+        for name, word, _ in TRACKER_WORDS.values():
             if word.search(mcp):
-                found.append(f"a {tracker} server in .mcp.json")
+                found.append(f"a {name} server in .mcp.json")
     except OSError:
         pass
     for doc in ("CLAUDE.md", "AGENTS.md", "README.md"):
@@ -96,9 +106,9 @@ def signals(tree):
                 text = f.read()
         except OSError:
             continue
-        for tracker, word in TRACKER_WORDS.items():
+        for name, _, word in TRACKER_WORDS.values():
             if word.search(text):
-                found.append(f"{doc} mentions {tracker.capitalize()}")
+                found.append(f"{doc} mentions {name}")
         if re.search(r"backlog\.md", text, re.I):
             found.append(f"{doc} mentions Backlog.md")
     return found
