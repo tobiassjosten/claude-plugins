@@ -18,7 +18,7 @@ The `tobiassjosten` Claude Code plugin marketplace. [README.md](README.md) cover
 
 ## Live systems
 
-The CLI's Linear and Jira backends talk to live trackers. Develop and test them against the file backends and fixtures; never run `work-item` — or any script — against a live tracker, read-only included, without asking first.
+The CLI's Linear and GitHub backends talk to live trackers, and so will the planned Jira one. Develop and test them against the file backends and fixtures; never run `work-item` — or any script — against a live tracker, read-only included, without asking first.
 
 ## Scope
 
