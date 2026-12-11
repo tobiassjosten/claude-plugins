@@ -39,6 +39,19 @@ def found(result, name=None):
             if name is None or f["check"] == name]
 
 
+class SetupTest(unittest.TestCase):
+    def test_what_the_tracker_lacks(self):
+        setup = [{"kind": "label", "name": "todo", "for": "todo", "creatable": True, "how": "x"},
+                 {"kind": "status_option", "name": "Canceled", "for": "canceled",
+                  "creatable": False, "how": "add it on the board"}]
+        result = check([now()], [item("A-1")], setup=setup)
+        self.assertEqual(found(result), [("tracker-setup", "label"), ("tracker-setup", "status_option")])
+        label, option = result["findings"]
+        self.assertEqual(label["fix"], {"command": ["work-item", "prepare"]})
+        self.assertEqual(option["fix"], {"decide": "add it on the board"})
+        self.assertIn("no status option 'Canceled' for the canceled state", option["message"])
+
+
 class HierarchyTest(unittest.TestCase):
     def test_a_parent_becomes_a_project(self):
         result = check([now()], [item("A-1", "backlog", project=None, children=["A-2", "A-9"]),

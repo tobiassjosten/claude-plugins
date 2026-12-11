@@ -30,9 +30,11 @@ ITEM_CHECKS = ("needs-project", "todo-outside-active", "placeholder-queued",
 PROJECT_CHECKS = ("no-done-when", "now-undated", "now-overrun", "now-too-long",
                   "now-finished", "closed-with-open-items")
 MARKER_CHECKS = ("marker-stale", "marker-duplicate", "marker-gone-tree", "in-flight-unbound")
-CHECKS = ITEM_CHECKS + PROJECT_CHECKS + MARKER_CHECKS
+SETUP_CHECKS = ("tracker-setup",)
+CHECKS = SETUP_CHECKS + ITEM_CHECKS + PROJECT_CHECKS + MARKER_CHECKS
 
 RULES = {
+    "tracker-setup": "method.md § Checking the board",
     "needs-project": "method.md § Every queued or worked item belongs to a project",
     "todo-outside-active": "method.md § Definition of Ready",
     "placeholder-queued": "method.md § Placeholders",
@@ -318,9 +320,24 @@ def _marker_findings(markers, items, mine, this_tree, check_other_trees):
     return out
 
 
+def _setup_findings(setup):
+    """One finding per thing the tracker lacks for the binding: fixed by
+    `work-item prepare` where the backend can create it, else by a person."""
+    out = []
+    for entry in setup:
+        what = entry["kind"].replace("_", " ")
+        serves = f" for the {entry['for']} state" if entry.get("for") else ""
+        out.append(_finding("tracker-setup",
+                            {"kind": "tracker", "id": entry["kind"], "name": entry["name"]},
+                            f"the tracker has no {what} {entry['name']!r}{serves}",
+                            _command("work-item", "prepare") if entry["creatable"]
+                            else _decide(entry["how"])))
+    return out
+
+
 def run(projects, items, markers, today, timebox_days, has_assignees, mine,
         this_tree=None, check_other_trees=True, only_project=None, hierarchy=False,
-        labels_allowed=False):
+        labels_allowed=False, setup=()):
     """{"findings": [...], "checked": [...], "skipped": {check: why},
     "notes": {check: how it was narrowed}}.
 
@@ -329,7 +346,8 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
     when the backend cannot say. `check_other_trees` is false for a source kept
     in the repository, where another tree's item may live only on its branch.
     `only_project` narrows the item and project checks to one project, and
-    skips the marker checks, which are about the whole repository. `hierarchy`
+    skips the marker checks, which are about the whole repository. `setup` is
+    the backend's setup_missing(): what the tracker lacks for the binding. `hierarchy`
     says the source has parent items and labels; `labels_allowed` is the
     binding's `method.labels`.
     """
@@ -359,7 +377,8 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
         notes["marker-stale"] = ("judged for this tree's marker only: each tree sees its own "
                                  "branch's copy of the source, so run doctor in the others")
 
-    findings = (_item_findings(items, projects, has_assignees, hierarchy=hierarchy,
+    findings = (_setup_findings(setup)
+                + _item_findings(items, projects, has_assignees, hierarchy=hierarchy,
                                labels_allowed=labels_allowed, parents=only_project is None)
                 + _project_findings(projects, items, today, timebox_days))
     if only_project is None:

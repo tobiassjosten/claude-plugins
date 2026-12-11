@@ -26,7 +26,7 @@ import urllib.request
 from .. import auth
 from ..errors import (BackendError, CredentialMissing, CredentialRejected, NotFound,
                       Usage, WorkItemError)
-from ..model import ITEM_STATES, NEEDS_PROJECT, RESOLVED, Comment, Item, Project
+from ..model import ITEM_STATES, NEEDS_PROJECT, PROJECT_STATES, RESOLVED, Comment, Item, Project
 from .base import DEFAULT_ID_PATTERN, Backend
 
 API = "https://api.linear.app/graphql"
@@ -196,6 +196,24 @@ class LinearBackend(Backend):
             "a project's done-when is its summary (Linear's short description, "
             "at most 255 characters); --description-stdin sets its content",
         ]
+        return out
+
+    def setup_missing(self):
+        """The workflow states and project statuses the binding names that the
+        team or the workspace lacks. None is created: a team's workflow is an
+        admin's to change."""
+        out = []
+        for kind, states, find in (("workflow_state", ITEM_STATES, self._state_id),
+                                   ("project_status", PROJECT_STATES, self._status_id)):
+            for state in states:
+                try:
+                    find(state)
+                except Usage as e:
+                    names = self.state_names if kind == "workflow_state" else self.status_names
+                    out.append({"kind": kind, "name": names.get(state, ""), "for": state,
+                                "creatable": False,
+                                "how": e.message + "; add it in Linear's settings, or map the "
+                                       "state to one that exists"})
         return out
 
     # -- transport -------------------------------------------------------------

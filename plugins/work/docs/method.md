@@ -87,7 +87,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 ### Checking the board
 
-`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example an item queued or worked outside a project, a placeholder out of the backlog, a now project without dates, past its target or longer than the time box, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
+`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example an item queued or worked outside a project, a placeholder out of the backlog, a now project without dates, past its target or longer than the time box, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. It also reports what the tracker itself lacks for the binding, such as a state label or a board's status option the binding names; `work-item prepare` creates what the backend can create safely and says how to add the rest. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
 
 ## The item
 

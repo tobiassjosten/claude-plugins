@@ -17,6 +17,8 @@ One Linear team's issues and projects, through Linear's GraphQL API with the dev
 - **`auth_env`** names the variable holding the key, `LINEAR_API_KEY` by default: an upper-case name containing `LINEAR`. Create the key at linear.app → Settings → Security → Personal API keys. It is sent in `Authorization` verbatim, as Linear expects of a personal key, never along a redirect, and only when it starts `lin_api_`: the binding is committed, so whoever writes it picks the variable, and it must not be able to send some other secret to Linear. An OAuth access token, which needs a `Bearer` prefix, is not supported.
 - **`workspace`** is accepted but unused: links come from the API.
 
+`work-item prepare --check`, and `work-item doctor` as `tracker-setup` findings, report each workflow state or project status the binding names that the team or workspace lacks. Nothing is created: a team's workflow is an admin's to change.
+
 ## The fixed questions
 
 1. **What is a project?** A Linear project the team belongs to. Its id is the project's slug id, the short hex at the end of its URL. The verbs also accept its UUID, or its name when no other project in the team shares it: an id is matched before any name, and a shared name is refused, so give the slug id. An item names its project by name.

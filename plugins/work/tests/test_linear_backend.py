@@ -516,6 +516,21 @@ class ProjectsTest(LinearCase):
         self.assertEqual(stored["projectId"], project["id"])
 
 
+class PrepareTest(LinearCase):
+    def test_a_complete_workspace_lacks_nothing(self):
+        self.assertEqual(self.ok("prepare", "--check"), {"created": [], "missing": []})
+
+    def test_missing_states_are_reported_never_created(self):
+        self.bind(states=dict(STATES, in_review="QA"), project_states=dict(PROJECT_STATES, next="Soon"))
+        before = len(self.fake.calls)
+        result = self.ok("prepare")
+        self.assertEqual(result["created"], [])
+        self.assertEqual([(m["kind"], m["name"], m["for"]) for m in result["missing"]],
+                         [("workflow_state", "QA", "in_review"), ("project_status", "Soon", "next")])
+        self.assertTrue(all(name.startswith("WorkItem") and not name.startswith(("WorkItemCreate", "WorkItemUpdate"))
+                            for name, _ in self.fake.calls[before:]))
+
+
 class TransportFailuresTest(LinearCase):
     def test_a_missing_key(self):
         with mock.patch.dict(os.environ):

@@ -69,6 +69,31 @@ class Backend:
             "hierarchy": self.hierarchy,
         }
 
+    # -- the tracker's own setup ---------------------------------------------
+
+    def setup_missing(self):
+        """What the tracker lacks for this binding: one record per missing
+        thing, {"kind", "name", "for", "creatable", "how"} — `for` the method
+        state it serves, `creatable` whether create_missing() can add it, `how`
+        what a person does otherwise. A source with no vocabulary of its own
+        lacks nothing."""
+        return []
+
+    def create_missing(self, missing):
+        """Create the creatable records of `missing`; a backend with any
+        overrides this."""
+        return []
+
+    def prepare(self, apply=True):
+        """{"created": [...], "missing": [...]}: with `apply`, create what can
+        be created and report what is still missing after, read again."""
+        missing = self.setup_missing()
+        created = []
+        if apply and any(m["creatable"] for m in missing):
+            created = self.create_missing([m for m in missing if m["creatable"]])
+            missing = self.setup_missing()
+        return {"created": created, "missing": missing}
+
     # -- primitives a backend overrides --------------------------------------
 
     def whoami(self):

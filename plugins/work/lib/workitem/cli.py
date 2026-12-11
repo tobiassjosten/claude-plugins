@@ -103,6 +103,10 @@ def parser():
     tick.add_argument("box")
     tick.add_argument("--uncheck", action="store_true")
 
+    prep = sub.add_parser("prepare", help="create what the tracker lacks for the binding, "
+                                          "such as its state labels, and report the rest")
+    prep.add_argument("--check", action="store_true", help="only report; change nothing")
+
     q = sub.add_parser("queue", help="the ready items, in the method's selection order")
     q.add_argument("--project")
 
@@ -225,6 +229,8 @@ def run(args):
         items = [item for p in projects if p.status == "now" and only in (None, p.id)
                  for item in backend.list_items(states=list(OPEN), project=p.id)]
         return queue.build(projects, items, marker.claimed_ids(tree), only_project=only)
+    if v == "prepare":
+        return backend.prepare(apply=not args.check)
     if v == "doctor":
         return _doctor(backend, cfg, tree, args.project)
 
@@ -266,7 +272,7 @@ def _doctor(backend, cfg, tree, project):
             pass
         markers = marker.all_trees(tree)
     return doctor.run(
-        projects, items, markers, date.today(),
+        projects, items, markers, date.today(), setup=backend.setup_missing(),
         timebox_days=cfg.method["timebox_days"],
         has_assignees="claim" in supported, mine=mine, this_tree=tree,
         # A source kept in the repository shows each tree its own branch's
