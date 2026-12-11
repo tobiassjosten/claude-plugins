@@ -1,9 +1,11 @@
 """Just enough GraphQL to keep the linear backend honest without Linear.
 
 Parses the subset of the query language the backend writes — named operations,
-variables, nested fields with arguments, no aliases, fragments or directives —
-checks an operation and its variables against the schema subset in
-fixtures/linear-schema.graphql, and projects a fake's answer onto exactly the
+variables, nested fields with arguments, inline fragments on a union's or an
+interface's types, no aliases, named fragments or directives — checks an
+operation and its variables against a schema subset (Linear's in
+fixtures/linear-schema.graphql by default, GitHub's in
+fixtures/github-schema.graphql), and projects a fake's answer onto exactly the
 fields the operation selected, so a backend reading a field it never asked for
 fails here as it would against Linear. Imported, never collected.
 """
@@ -14,7 +16,7 @@ import re
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "linear-schema.graphql")
 
 TOKEN = re.compile(r'\s+|,|#[^\n]*|(?P<str>"(?:[^"\\]|\\.)*")|(?P<num>-?\d+(?:\.\d+)?)'
-                   r'|(?P<name>[_A-Za-z]\w*)|(?P<punct>[{}()\[\]:!$=])')
+                   r'|(?P<name>[_A-Za-z]\w*)|(?P<punct>\.\.\.|[{}()\[\]:!$=])')
 
 SCALARS = {"String": str, "ID": str, "Int": int, "Float": (int, float), "Boolean": bool,
            "DateTime": str, "TimelessDate": str, "UUID": str}
@@ -38,6 +40,14 @@ class Str(str):
 class Field:
     def __init__(self, name, args, selections):
         self.name, self.args, self.selections = name, args, selections
+
+
+class Fragment:
+    """An inline fragment, `... on Type { … }`: its selections apply only
+    where the value is of `on`, or of a type implementing it."""
+
+    def __init__(self, on, selections):
+        self.on, self.selections = on, selections
 
 
 class Operation:
@@ -115,6 +125,12 @@ class Parser:
         self.take("{")
         out = []
         while self.peek() != "}":
+            if self.peek() == "...":
+                self.take("...")
+                self.take("on")
+                on = self.take()
+                out.append(Fragment(on, self.selections()))
+                continue
             name = self.take()
             args = {}
             if self.peek() == "(":
@@ -165,10 +181,12 @@ def parse(text):
 # -- the schema ----------------------------------------------------------------
 
 class Schema:
-    """{type name: (kind, {member: (type, {arg: type})})} from the subset."""
+    """{type name: (kind, {member: (type, {arg: type})})} from the subset,
+    with the interfaces each type implements and each union's members."""
 
     def __init__(self, path=SCHEMA_PATH):
         self.types, self.scalars = {}, set(SCALARS)
+        self.implements, self.unions = {}, {}
         current = None
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -177,10 +195,16 @@ class Schema:
                     continue
                 if line.startswith("scalar "):
                     self.scalars.add(line.split()[1])
+                elif line.startswith("union "):
+                    name, members = line[len("union "):].split(" = ", 1)
+                    self.unions[name] = set(members.split(" | "))
+                    self.types[name] = ("union", {})
                 elif line.endswith("{"):
                     kind, name = line.split()[:2]
                     current = (kind, {})
                     self.types[name] = current
+                    if " implements " in line:
+                        self.implements[name] = set(re.findall(r"\w+", line.split(" implements ", 1)[1]))
                 elif line == "}":
                     current = None
                 elif current[0] == "enum":
@@ -190,6 +214,20 @@ class Schema:
                     args = {name: optional(type_ref, default) for name, type_ref, default
                             in re.findall(r"(\w+): (\S+)( = \S+)?", m.group(2) or "")}
                     current[1][m.group(1)] = (optional(m.group(3), m.group(4)), args)
+
+
+    def applies(self, on, type_name):
+        """Whether a fragment on `on` applies to a value of type `type_name`."""
+        return on == type_name or on in self.implements.get(type_name, ())
+
+    def possible(self, abstract):
+        """The object types a value of type `abstract` may be."""
+        kind = self.types.get(abstract, ("",))[0]
+        if kind == "union":
+            return self.unions[abstract]
+        if kind == "interface":
+            return {name for name, ifaces in self.implements.items() if abstract in ifaces}
+        return {abstract}
 
 
 # Marks a type whose argument or input field has a default: it may be left out,
@@ -278,7 +316,19 @@ def validate(schema, op, variables):
             return
         members = schema.types[type_name][1]
         for field in selections:
+            if isinstance(field, Fragment):
+                here = f"{path}(... on {field.on})"
+                if field.on not in schema.types:
+                    errors.append(f"{here}: type {field.on} is not in the schema subset")
+                elif not schema.possible(type_name) & schema.possible(field.on):
+                    errors.append(f"{here}: {field.on} can never be a {type_name}")
+                else:
+                    walk(field.selections, field.on, here)
+                continue
             here = f"{path}.{field.name}"
+            if schema.types[type_name][0] == "union":
+                errors.append(f"{here}: {type_name} is a union; select through a fragment")
+                continue
             if field.name not in members:
                 errors.append(f"{here}: {type_name} has no field {field.name}")
                 continue
@@ -339,9 +389,11 @@ def _arg(value, variables):
     return value
 
 
-def execute(op, root, variables):
+def execute(op, root, variables, schema=None):
     """The `data` of the answer: each selected field read from `root`, a dict
-    whose values may be callables taking the field's arguments."""
+    whose values may be callables taking the field's arguments. A value of a
+    union or interface type names its type in `__typename`, which decides the
+    fragments that apply to it (by `schema`'s interfaces, when given)."""
 
     def project(value, selections):
         if not selections or value is None:
@@ -350,6 +402,12 @@ def execute(op, root, variables):
             return [project(v, selections) for v in value]
         out = {}
         for field in selections:
+            if isinstance(field, Fragment):
+                typename = value.get("__typename")
+                assert typename, "a fake's value for an abstract type names its __typename"
+                if field.on == typename or (schema and schema.applies(field.on, typename)):
+                    out.update(project(value, field.selections))
+                continue
             entry = value[field.name]
             if callable(entry):
                 entry = entry({k: _arg(v, variables) for k, v in field.args.items()})

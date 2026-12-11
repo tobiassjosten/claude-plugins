@@ -15,6 +15,7 @@ How each work-item source holds the [method](../method.md). Every mapping answer
 | `todo` | [todo.md](todo.md) | implemented |
 | `files` | [files.md](files.md) | implemented |
 | `linear` | [linear.md](linear.md), the reference mapping | implemented |
+| `github` | [github.md](github.md) | implemented |
 | `backlog` | Backlog.md | planned |
 | `jira` | Jira | planned |
 

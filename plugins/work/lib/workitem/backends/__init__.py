@@ -39,6 +39,9 @@ def for_config(config):
     if config.backend == "linear":
         from .linear import LinearBackend
         return LinearBackend(config)
+    if config.backend == "github":
+        from .github import GithubBackend
+        return GithubBackend(config)
     raise Unsupported(
         f"the {config.backend} backend is not implemented in this version of work-item",
         instead=PLANNED.get(config.backend, "") + "; use the tracker's own tools meanwhile",

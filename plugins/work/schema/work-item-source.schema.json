@@ -10,7 +10,7 @@
     "$schema": { "type": "string" },
     "version": { "const": 1 },
     "setup": { "type": "integer", "minimum": 0, "default": 0, "description": "The plugin setup this project was last checked against by /work:migrate, which writes it; session start suggests /work:migrate while it is behind the plugin's." },
-    "backend": { "enum": ["linear", "jira", "backlog", "todo", "files"] },
+    "backend": { "enum": ["linear", "jira", "github", "backlog", "todo", "files"] },
     "linear": {
       "type": "object",
       "additionalProperties": false,
@@ -31,6 +31,18 @@
         "epic_type": { "type": "string", "minLength": 1, "default": "Epic" },
         "auth_env": { "type": "string", "pattern": "^(JIRA|[A-Z][A-Z0-9_]*JIRA)[A-Z0-9_]*$", "default": "JIRA_API_TOKEN" },
         "email_env": { "type": "string", "pattern": "^(JIRA|[A-Z][A-Z0-9_]*JIRA)[A-Z0-9_]*$", "default": "JIRA_EMAIL" }
+      }
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "repo"],
+      "properties": {
+        "owner": { "type": "string", "minLength": 1, "description": "The user or organisation owning the repository and the Projects board." },
+        "repo": { "type": "string", "minLength": 1, "description": "The repository whose issues are the items." },
+        "project": { "type": "integer", "minimum": 1, "description": "The number of the owner's Projects board whose Status field holds the item states. Without it, the states are labels on the issues." },
+        "prefix": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*$", "default": "GH", "description": "Item ids are <prefix>-<n> for issue #n." },
+        "auth_env": { "type": "string", "pattern": "^(GITHUB|[A-Z][A-Z0-9_]*GITHUB)[A-Z0-9_]*$", "default": "GITHUB_TOKEN", "description": "The variable holding the developer's token: an upper-case name containing GITHUB. Without it, gh's own token is used." }
       }
     },
     "backlog": {
@@ -56,7 +68,7 @@
       }
     },
     "states": {
-      "description": "The tracker's name for each item state. Required for linear and jira.",
+      "description": "The tracker's name for each item state. Required for linear, jira and a github binding with a project; without a project, github reads the open states as labels, named todo, in progress and in review unless mapped here.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -104,6 +116,12 @@
           "project_states": { "required": ["later", "next", "now", "done", "dropped"] }
         },
         "required": ["states", "project_states"]
+      } },
+    { "if": { "properties": { "backend": { "const": "github" } } }, "then": { "required": ["github"] } },
+    { "if": { "properties": { "backend": { "const": "github" }, "github": { "required": ["project"] } }, "required": ["github"] },
+      "then": {
+        "properties": { "states": { "required": ["backlog", "todo", "in_progress", "in_review", "done", "canceled"] } },
+        "required": ["states"]
       } },
     { "if": { "properties": { "backend": { "const": "linear" } } }, "then": { "required": ["linear"] } },
     { "if": { "properties": { "backend": { "const": "jira" } } }, "then": { "required": ["jira"] } }

@@ -54,16 +54,16 @@ Committed, so every worktree shares it. Credentials never go in it.
 
 | Key | Meaning |
 |---|---|
-| `backend` | `todo`, `files` and `linear` are implemented; `backlog` and `jira` are planned. |
-| `<backend>` | The tracker's coordinates: `todo.path`/`prefix`; `files.dir`/`projects_dir`/`prefix`; `linear.team`/`workspace`/`auth_env`; `jira.site`/`project_key`/`epic_type`/`auth_env`/`email_env`. |
-| `states`, `project_states` | The tracker's names for the method's states (items: `backlog`, `todo`, `in_progress`, `in_review`, `done`, `canceled`; projects: `later`, `next`, `now`, `done`, `dropped`). Required for `linear` and `jira`; the file backends have fixed names. |
+| `backend` | `todo`, `files`, `linear` and `github` are implemented; `backlog` and `jira` are planned. |
+| `<backend>` | The tracker's coordinates: `todo.path`/`prefix`; `files.dir`/`projects_dir`/`prefix`; `linear.team`/`workspace`/`auth_env`; `github.owner`/`repo`/`project` (optional)/`prefix`/`auth_env`; `jira.site`/`project_key`/`epic_type`/`auth_env`/`email_env`. |
+| `states`, `project_states` | The tracker's names for the method's states (items: `backlog`, `todo`, `in_progress`, `in_review`, `done`, `canceled`; projects: `later`, `next`, `now`, `done`, `dropped`). Required for `linear` and `jira`. `github` needs `states` only with a Projects board (`github.project`), its milestones holding their status in fixed words; without a board its states are labels with default names; the file backends have fixed names. |
 | `setup` | The plugin setup `/work:migrate` last checked the project against (default 0). Session start suggests `/work:migrate` while it is behind the plugin's; `work-item config setup` compares the two. |
 | `method` | Tunables: `timebox_days` (default 7), `labels` (default false), `report` (default false). |
 | `verification` | Where the project defines its verification set, which the Definition of Done points to. |
 
 The full rules are in [`schema/work-item-source.schema.json`](schema/work-item-source.schema.json); `work-item config validate` checks them.
 
-**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default; an upper-case name containing the tracker's, so a committed binding can't name an unrelated secret) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key; see [the Linear mapping](docs/mappings/linear.md).
+**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default; an upper-case name containing the tracker's, so a committed binding can't name an unrelated secret) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key; see [the Linear mapping](docs/mappings/linear.md). For GitHub it is a token with the repo scope, and the project scope for a Projects board, `GITHUB_TOKEN` by default, falling back to `gh auth token`; see [the GitHub mapping](docs/mappings/github.md).
 
 ## The `work-item` CLI
 
@@ -85,7 +85,8 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 | `link <id> --blocked-by <id> [--remove]` | Blockers |
 | `tick <id> <index\|text> [--uncheck]` | Tick a checklist box |
 | `queue [--project p]` | The ready items in the method's order, what each now project waits on (`empty`: it has no open items), and the top next project |
-| `doctor [--project p]` | The board's breaches of the method's fixed rules, each with the rule it breaks and its fix: the exact command, or what you must decide first. A check it skips or runs only in part says why. Reports only; a board it cannot read fails with its exit code, never as one with nothing wrong. Parent items and labels are checked only on a source with a hierarchy (Linear); labels only while `method.labels` is off. |
+| `prepare [--check]` | What the tracker lacks for the binding — a state label, a board's status option, a team's workflow state — and, without `--check`, creates what the backend can create safely (GitHub's state labels) and reports the rest with how to add it. `{"created": [...], "missing": [...]}`, `missing` read again after creating. |
+| `doctor [--project p]` | The board's breaches of the method's fixed rules, each with the rule it breaks and its fix: the exact command, or what you must decide first. A check it skips or runs only in part says why. Reports only; a board it cannot read fails with its exit code, never as one with nothing wrong. Its `tracker-setup` findings are what `prepare` would report. Parent items and labels are checked only on a source with a hierarchy (Linear, GitHub); labels only while `method.labels` is off. |
 | `project list [--status s,…]` · `get` · `create --name n --status s [--done-when d] [--priority n]` · `edit` · `move <id> <status>` · `comment` | Projects |
 
 | Exit | Meaning |

@@ -21,11 +21,16 @@ VERSION = 1
 # was last checked against (`setup`, 0 when absent), and session start suggests
 # /work:migrate while it is behind. Raise it only when /work:migrate gains a
 # check, so that a release which changes nothing it checks does not nag.
-SETUP = 1
+SETUP = 2
 
-BACKENDS = ("linear", "jira", "backlog", "todo", "files")
+BACKENDS = ("linear", "jira", "github", "backlog", "todo", "files")
 # Trackers whose state names are the team's own: the config must name them all.
-NAMED_STATES = ("linear", "jira")
+# GitHub's only with a Projects board: without one its states are labels, with
+# default names (see backends/github.py).
+NAMED_STATES = ("linear", "jira", "github")
+# Of those, the ones whose project statuses are named too. GitHub's projects
+# are milestones, whose status the backend writes in fixed words.
+NAMED_PROJECT_STATES = ("linear", "jira")
 
 TOP_KEYS = {"$schema", "version", "setup", "backend", "states", "project_states", "method",
             "verification", *BACKENDS}
@@ -34,6 +39,7 @@ BACKEND_KEYS = {
     "linear": {"required": {"team"}, "optional": {"auth_env", "workspace"}},
     "jira": {"required": {"site", "project_key"},
              "optional": {"auth_env", "email_env", "epic_type"}},
+    "github": {"required": {"owner", "repo"}, "optional": {"project", "prefix", "auth_env"}},
     "backlog": {"required": set(), "optional": {"dir"}},
     "todo": {"required": set(), "optional": {"path", "prefix"}},
     "files": {"required": set(), "optional": {"dir", "projects_dir", "prefix"}},
@@ -44,6 +50,10 @@ BACKEND_KEYS = {
 # tracker's name in it keeps a binding from pointing the CLI at an unrelated
 # secret such as AWS_SECRET_ACCESS_KEY.
 CREDENTIAL_KEYS = ("auth_env", "email_env")
+# Keys holding a whole number rather than a string: the GitHub project's number.
+INTEGER_KEYS = {("github", "project")}
+# Keys holding an id prefix, which ids then start with: `<prefix>-<n>`.
+PREFIX_KEYS = {("github", "prefix")}
 
 
 def credential_name_ok(backend, name):
@@ -55,6 +65,7 @@ METHOD_DEFAULTS = {"timebox_days": 7, "labels": False, "report": False}
 BACKEND_DEFAULTS = {
     "linear": {"auth_env": "LINEAR_API_KEY"},
     "jira": {"auth_env": "JIRA_API_TOKEN", "email_env": "JIRA_EMAIL", "epic_type": "Epic"},
+    "github": {"prefix": "GH", "auth_env": "GITHUB_TOKEN"},
     "backlog": {"dir": "backlog"},
     "todo": {"path": "TODO.md", "prefix": "T"},
     "files": {"dir": "work", "prefix": "W"},
@@ -157,15 +168,24 @@ def validate(data):
         for key in block:
             if key not in rules["required"] | rules["optional"]:
                 errors.append(f"{backend}.{key}: unknown key")
+            elif (backend, key) in INTEGER_KEYS:
+                if isinstance(block[key], bool) or not isinstance(block[key], int) or block[key] < 1:
+                    errors.append(f"{backend}.{key}: must be a whole number, 1 or more")
+            elif (backend, key) in PREFIX_KEYS and not (
+                    isinstance(block[key], str) and re.fullmatch(r"[A-Z][A-Z0-9]*", block[key])):
+                errors.append(f"{backend}.{key}: must be upper-case letters and digits, "
+                              "starting with a letter, e.g. GH")
             elif not isinstance(block[key], str) or not block[key].strip():
                 errors.append(f"{backend}.{key}: must be a non-empty string")
             elif key in CREDENTIAL_KEYS and not credential_name_ok(backend, block[key]):
                 errors.append(f"{backend}.{key}: must be an upper-case variable name containing "
                               f"{backend.upper()}, e.g. {BACKEND_DEFAULTS[backend][key]}")
 
-    named = backend in NAMED_STATES
+    named = backend in NAMED_STATES and not (
+        backend == "github" and "project" not in (block if isinstance(block, dict) else {}))
     _check_state_map("states", data.get("states"), ITEM_STATES, named, errors)
-    _check_state_map("project_states", data.get("project_states"), PROJECT_STATES, named, errors)
+    _check_state_map("project_states", data.get("project_states"), PROJECT_STATES,
+                     backend in NAMED_PROJECT_STATES, errors)
 
     method = data.get("method")
     if method is not None:
