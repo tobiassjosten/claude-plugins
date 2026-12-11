@@ -1,0 +1,14 @@
+{
+  "enabledPlugins": {
+    "work@tobiassjosten": true
+  },
+  "extraKnownMarketplaces": {
+    "tobiassjosten": {
+      "source": {
+        "source": "github",
+        "repo": "tobiassjosten/claude-plugins"
+      },
+      "autoUpdate": true
+    }
+  }
+}

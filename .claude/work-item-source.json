@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "backend": "github",
+  "github": { "owner": "tobiassjosten", "repo": "claude-plugins", "prefix": "GH" },
+  "verification": "CLAUDE.md § Verification: make check"
+}
