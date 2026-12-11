@@ -52,6 +52,20 @@ class SetupTest(unittest.TestCase):
         self.assertIn("no status option 'Canceled' for the canceled state", option["message"])
 
 
+class StateConflictTest(unittest.TestCase):
+    def test_an_item_recording_two_states(self):
+        result = check([now()], [item("A-1", "in_review", assignee="me",
+                                      conflicting_states=["todo", "in_review"]), item("A-2")],
+                       hierarchy=False)
+        self.assertEqual(found(result, "state-conflict"), [("state-conflict", "A-1")])
+        finding = result["findings"][0]
+        self.assertEqual(finding["message"], "records todo, in_review at once, reading as in_review")
+        self.assertEqual(finding["fix"], {"decide": "which state it is in: `work-item move A-1 "
+                                                    "<state>` leaves only that state's record"})
+        self.assertEqual(finding["rule"], "method.md § The lifecycle")
+        self.assertIn("state-conflict", result["checked"])
+
+
 class HierarchyTest(unittest.TestCase):
     def test_a_parent_becomes_a_project(self):
         result = check([now()], [item("A-1", "backlog", project=None, children=["A-2", "A-9"]),

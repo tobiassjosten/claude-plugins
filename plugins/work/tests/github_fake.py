@@ -1,19 +1,20 @@
 """A fake GitHub repository with a Projects board, standing in for the github
 backend's transport.
 
-It holds one repository's issues, milestones, comments and dependencies and
-one board's Status field in memory, and answers the backend's GraphQL
-operations the way GitHub's API does: every request is first checked against
-the schema subset (a mismatch fails the test), filters are evaluated rather
-than ignored, connections page, and the answer carries only the fields the
-operation selected. The milestone writes, which GitHub takes through REST
-only, are answered as REST answers them. What it cannot vouch for is GitHub's
-behaviour beyond the schema; that is what a live check, asked for first, is
-for. Imported, never collected.
+It holds one repository's issues, milestones, labels, comments and
+dependencies and one board's Status field in memory, and answers the backend's
+GraphQL operations the way GitHub's API does: every request is first checked
+against the schema subset (a mismatch fails the test), filters are evaluated
+rather than ignored, connections page, and the answer carries only the fields
+the operation selected. The milestone writes, which GitHub takes through REST
+only, and label creation are answered as REST answers them. What it cannot
+vouch for is GitHub's behaviour beyond the schema; that is what a live check,
+asked for first, is for. Imported, never collected.
 """
 
 import itertools
 import os
+from datetime import datetime, timedelta, timezone
 
 import graphql_lite
 from workitem.errors import NotFound, Usage
@@ -27,6 +28,15 @@ STATES = {"backlog": "Backlog", "todo": "Todo", "in_progress": "In Progress",
 OPTIONS = ["Backlog", "Todo", "In Progress", "In Review", "Done", "Canceled"]
 
 
+# Seeded timestamps count on from here, one minute apart, so they stay valid
+# and in order however many are seeded.
+EPOCH = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+
+
+def stamp(n):
+    return (EPOCH + timedelta(minutes=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 class Failure(Exception):
     """A GraphQL error, answered as GitHub answers one."""
 
@@ -38,7 +48,11 @@ class Failure(Exception):
 def connection(items, args, allowed=()):
     unread = set(args) - {"first", "after", *allowed}
     assert not unread, f"the fake does not model connection arguments {sorted(unread)}"
-    first = args.get("first") or 50
+    first = args.get("first")
+    if not isinstance(first, int) or not 1 <= first <= 100:
+        # GitHub refuses a connection without a page size of 1 to 100.
+        raise Failure("You must provide a `first` or `last` value between 1 and 100 to "
+                      "properly paginate", "MISSING_PAGINATION_BOUNDARIES")
     start = int(args.get("after") or 0)
     page = items[start:start + first]
     return {"nodes": page, "pageInfo": {"hasNextPage": start + first < len(items),
@@ -56,16 +70,18 @@ class FakeGitHub:
         self.viewer = {"id": "user-1", "login": "tess", "name": "Tess Ter"}
         self.users = {self.viewer["id"]: self.viewer}
         self.issues, self.milestones, self.comments, self.labels = {}, {}, {}, {}
-        self.calls, self.rest_calls = [], []
+        # Every GraphQL operation as (name, variables), the names of the
+        # mutations among them, and every REST request.
+        self.calls, self.mutations, self.rest_calls = [], [], []
         # Hooks for failure cases: a whole answer to return instead, mutations
-        # to refuse, and the board's built-in workflow that sets Status to
-        # Done whenever an issue closes.
+        # to refuse, the board's built-in workflow that sets Status to Done
+        # whenever an issue closes, and a board without its Status field.
         self.answer = None
         self.refuse = set()
         self.close_sets_done = False
         self.status_field = True
 
-    # -- seeding ------------------------------------------------------------------
+    # -- seeding --------------------------------------------------------------
 
     def _id(self, kind):
         return f"{kind}-{next(self.ids)}"
@@ -96,12 +112,14 @@ class FakeGitHub:
 
     def add_issue(self, title, status="Todo", milestone=None, body="", assignee=None,
                   created=None, closed=None, parent=None, labels=(), on_board=True,
-                  repository=None):
-        """`closed` is None for an open issue, else its close reason."""
+                  repository=None, other_boards=()):
+        """`closed` is None for an open issue, else its close reason;
+        `other_boards` are (board id, Status) of other boards it is on, which
+        GitHub lists before this one's."""
         number = len(self.issues) + 1
         self.issues[number] = {
             "id": self._id("issue"), "number": number, "title": title, "body": body,
-            "createdAt": created or f"2026-11-{number:02d}T09:00:00Z",
+            "createdAt": created or stamp(number),
             "state": "CLOSED" if closed else "OPEN", "stateReason": closed,
             "milestone": milestone["number"] if milestone else None,
             "assignees": [self.user(assignee)["id"]] if assignee else [],
@@ -110,6 +128,7 @@ class FakeGitHub:
             "item": self._id("item") if on_board else None,
             "status": self.option(status)["id"] if on_board and status else None,
             "repository": repository or self.repository["nameWithOwner"],
+            "other_boards": list(other_boards),
         }
         return number
 
@@ -136,7 +155,7 @@ class FakeGitHub:
                 return milestone
         raise Failure(f"Could not resolve to a node with the global id of '{node_id}'", "NOT_FOUND")
 
-    # -- views --------------------------------------------------------------------
+    # -- views ----------------------------------------------------------------
 
     def _ref(self, issue):
         return {"id": issue["id"], "number": issue["number"], "state": issue["state"],
@@ -147,7 +166,11 @@ class FakeGitHub:
         status = next((o["name"] for o in self.board["options"] if o["id"] == issue["status"]), None)
 
         def project_items(args):
-            items = []
+            items = [{"id": f"elsewhere-{board}", "project": {"id": board},
+                      "fieldValueByName": lambda a, name=name: (
+                          {"__typename": "ProjectV2ItemFieldSingleSelectValue", "name": name}
+                          if a["name"] == "Status" else None)}
+                     for board, name in issue["other_boards"]]
             if issue["item"]:
                 items.append({
                     "id": issue["item"], "project": {"id": self.board["id"]},
@@ -159,7 +182,10 @@ class FakeGitHub:
         return {
             "id": issue["id"], "number": issue["number"], "title": issue["title"],
             "body": issue["body"], "createdAt": issue["createdAt"], "state": issue["state"],
-            "stateReason": lambda args: issue["stateReason"],
+            # A duplicate reads as not planned unless asked for, as on GitHub.
+            "stateReason": lambda args: (
+                "NOT_PLANNED" if issue["stateReason"] == "DUPLICATE"
+                and not args.get("enableDuplicate") else issue["stateReason"]),
             "url": f"https://github.com/{self.owner}/{self.repo}/issues/{issue['number']}",
             "milestone": ({"id": milestone["id"], "number": milestone["number"],
                            "title": milestone["title"]} if milestone else None),
@@ -232,7 +258,7 @@ class FakeGitHub:
 
         return {"__typename": self.owner_kind, "login": self.owner, "projectV2": project}
 
-    # -- the transport ------------------------------------------------------------
+    # -- the transport --------------------------------------------------------
 
     def post(self, operation, query, variables):
         op = graphql_lite.parse(query)
@@ -240,6 +266,8 @@ class FakeGitHub:
         errors = graphql_lite.validate(SCHEMA, op, variables)
         assert not errors, errors
         self.calls.append((operation, variables))
+        if op.kind == "mutation":
+            self.mutations.append(operation)
         if self.answer is not None:
             return self.answer
         try:
@@ -310,11 +338,12 @@ class FakeGitHub:
         }.items()}
 
     def _create(self, new):
+        unread = set(new) - {"repositoryId", "title", "body", "milestoneId", "labelIds"}
+        assert not unread, unread
         assert new["repositoryId"] == self.repository["id"]
         milestone = self._milestone_by_id(new["milestoneId"]) if new.get("milestoneId") else None
         number = self.add_issue(new["title"], status=None, milestone=milestone,
-                                body=new.get("body") or "", on_board=False,
-                                created=f"2026-12-{len(self.issues) + 1:02d}T09:00:00Z")
+                                body=new.get("body") or "", on_board=False)
         issue = self.issues[number]
         for label in new.get("labelIds") or ():
             assert label in self.labels, label
@@ -368,7 +397,7 @@ class FakeGitHub:
     def _add_comment(self, args):
         issue = self._by_id(args["subjectId"])
         comment = {"id": self._id("comment"), "issue": issue["number"], "body": args["body"],
-                   "createdAt": f"2026-12-01T10:{len(self.comments):02d}:00Z",
+                   "createdAt": stamp(len(self.comments)),
                    "author": self.viewer["id"]}
         self.comments[comment["id"]] = comment
         return {"commentEdge": {"node": self._comment(comment)}}

@@ -3,21 +3,21 @@ optionally, a Projects board.
 
 Items are the repository's issues, with ids `<prefix>-<n>` for issue #n. A
 closed issue's state is its close reason. An open one's is, with a board
-(`github.project`), its option in the board's Status field, and without one, its
-state label; either is mapped by the names the config gives (`states`), the
+(`github.project`), its option in the board's Status field, and without one,
+its state label; either is mapped by the names the config gives (`states`), the
 labels defaulting to DEFAULT_LABELS. Reading a closed issue by its close reason
 means a board automation that sets Status on close can't make a canceled issue
-read as done. Projects are milestones. A milestone has no status, priority or start,
-so those, with the done-when, are a fixed header at the top of its
-description, written and read by this backend. See docs/mappings/github.md
-for the whole mapping.
+read as done. Projects are milestones. A milestone has no status, priority or
+start, so those, with the done-when, are a fixed header at the top of its
+description, written and read by this backend. See docs/mappings/github.md for
+the whole mapping.
 
 Every verb is a live call with the developer's token (auth.py, else `gh auth
 token`), sent as a bearer token to api.github.com only and never along a
-redirect. Issues, the board and the viewer go through GraphQL; milestones are
-written through REST, which GraphQL has no mutations for. A backend never
-reads the network in its constructor or in capabilities(): the gates build one
-to learn its id shape and must stay local.
+redirect. Issues, the board and the viewer go through GraphQL; milestones, which
+GraphQL has no mutations for, and the labels `prepare` creates are written
+through REST. A backend never reads the network in its constructor or in
+capabilities(): the gates build one to learn its id shape and must stay local.
 
 The GraphQL operations are named and use no aliases or named fragments, so the
 test suite can check each against GitHub's published schema and answer it
@@ -28,6 +28,7 @@ without asking first.
 import http.client
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import urllib.error
@@ -56,20 +57,23 @@ SCOPE_HINT = ("the token needs the repo scope, and with a Projects board (github
 STATUS_FIELD = "Status"
 
 # Without a board, the labels holding the open states, unless `states` names
-# others. An open issue with none of them is in the backlog, unless `states`
-# names a backlog label too; done and canceled are close reasons, never labels.
+# others. An open issue with none of them reads as backlog; `states.backlog` may
+# name a label too, which a move to backlog puts on. Done and canceled are close
+# reasons, never labels.
 DEFAULT_LABELS = {"todo": "todo", "in_progress": "in progress", "in_review": "in review"}
 LABEL_STATES = ("backlog", "todo", "in_progress", "in_review")
-# What `work-item prepare` gives a state label it creates: one blue family,
-# darkening as the work moves on, and a description saying what it means.
+# What an open issue on a board's done or canceled option reads as: work not
+# yet closed.
+OPEN_ON_RESOLVED = "in_review"
+# What `work-item prepare` gives a state label it creates: grey for the
+# backlog, then blues darkening as the work moves on, and a description saying
+# what it means.
 LABEL_LOOK = {
     "backlog": ("ededed", "work-item: in the backlog, not yet queued"),
     "todo": ("c5def5", "work-item: queued in a project, ready to pick"),
     "in_progress": ("1d76db", "work-item: claimed and being worked"),
     "in_review": ("0b3d91", "work-item: awaiting review"),
 }
-LABEL_HINT = ("create it with `gh label create {name!r}`, or map states.{state} in the binding "
-              "to a label the repository has")
 
 # The milestone description's header, in the order it is written.
 HEADER = (("status", "Status"), ("priority", "Priority"), ("start", "Start"),
@@ -82,7 +86,9 @@ PAGE = 100
 # smaller board, so running out is an error, never a silent truncation.
 MAX_PAGES = 20
 
-ISSUE_BASE = """id number title body url createdAt state stateReason
+# enableDuplicate: without it GitHub reports a duplicate's reason as not
+# planned.
+ISSUE_BASE = """id number title body url createdAt state stateReason(enableDuplicate: true)
     milestone { id number title }
     assignees(first: 10) { nodes { id login } }
     blockedBy(first: 50) {
@@ -130,6 +136,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+class _NoBoard(Usage):
+    """The repository is there but its board is not: what `prepare` reports
+    as missing, where a repository it cannot see is the binding's error."""
+
+
+class _NoStatusField(_NoBoard):
+    """The board is there but has no Status field."""
+
+
 def _message(payload):
     if isinstance(payload, dict) and payload.get("message"):
         return str(payload["message"])
@@ -145,7 +160,7 @@ class Transport:
         self.url = url.rstrip("/")
         self.timeout = timeout
 
-    def _send(self, method, path, body):
+    def _send(self, method, path, body, graphql=False):
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(self.url + path, data=data, method=method, headers={
             "Content-Type": "application/json", "Accept": "application/vnd.github+json",
@@ -172,7 +187,9 @@ class Transport:
             if status == 401:
                 raise CredentialRejected(f"GitHub refused the token (HTTP 401{': ' + detail if detail else ''})",
                                          instead=SCOPE_HINT)
-            if status in (403, 429) and (remaining == "0" or "rate limit" in detail.lower()):
+            # 429 is always a rate limit; a 403 is one when GitHub says so.
+            if status == 429 or (status == 403 and (remaining == "0"
+                                                    or "rate limit" in detail.lower())):
                 raise BackendError(f"GitHub's rate limit was hit ({detail or f'HTTP {status}'})")
             if status == 403:
                 raise CredentialRejected(f"GitHub refused the request (HTTP 403{': ' + detail if detail else ''})",
@@ -194,14 +211,16 @@ class Transport:
             if status:
                 raise BackendError(f"GitHub answered HTTP {status}")
             raise BackendError("GitHub answered with something other than JSON")
-        if status and not (isinstance(payload, dict) and "errors" in payload):
+        # GraphQL may answer an error status with an `errors` body, which
+        # _errors reads; REST's error statuses are all errors.
+        if status and not (graphql and isinstance(payload, dict) and "errors" in payload):
             raise BackendError(f"GitHub answered HTTP {status}"
                                + (f": {_message(payload)}" if _message(payload) else ""))
         return payload
 
     def post(self, operation, query, variables):
         payload = self._send("POST", "/graphql", {"operationName": operation, "query": query,
-                                                  "variables": variables})
+                                                  "variables": variables}, graphql=True)
         if not isinstance(payload, dict):
             raise BackendError("GitHub answered with an unexpected shape")
         return payload
@@ -305,6 +324,7 @@ class GithubBackend(Backend):
                 k: v for k, v in config.states.items() if k in LABEL_STATES})
         self.issue_fields = ISSUE_BASE + (PROJECT_ITEMS if self.board_mode else "")
         self._transport = transport
+        self._token_source = None
         self._board_node = None
         self._viewer = None
         self._milestones = None
@@ -326,7 +346,7 @@ class GithubBackend(Backend):
         ]
         return out
 
-    # -- ids -------------------------------------------------------------------
+    # -- ids ------------------------------------------------------------------
 
     @property
     def slug(self):
@@ -342,13 +362,14 @@ class GithubBackend(Backend):
         return int(m.group(1))
 
     def _ref(self, node):
-        """The id of an issue node, or owner/repo#n for one in another repository."""
+        """The id of an issue node, or owner/repo#n for one in another
+        repository."""
         where = ((node.get("repository") or {}).get("nameWithOwner") or self.slug)
         if where.casefold() == self.slug.casefold():
             return f"{self.prefix}-{node['number']}"
         return f"{where}#{node['number']}"
 
-    # -- transport -------------------------------------------------------------
+    # -- transport ------------------------------------------------------------
 
     def _connect(self):
         if self._transport is None:
@@ -363,33 +384,67 @@ class GithubBackend(Backend):
                             f"project`), or set {self.auth_env} in the environment or in "
                             ".env.local (this tree's or the main checkout's) to a token; "
                             + SCOPE_HINT)
+            self._token_source = source
             if not token.startswith(TOKEN_PREFIXES):
                 raise CredentialRejected(
                     f"{source} does not give a GitHub token (one starts ghp_, github_pat_, gho_, "
-                    "ghu_ or ghs_), so it is not sent",
-                    instead=f"replace {self.auth_env}'s value with a GitHub token")
+                    "ghu_ or ghs_), so it is not sent", instead=self._replace_hint())
             self._transport = Transport(token, timeout=self.timeout)
         return self._transport
 
+    def _replace_hint(self):
+        if self._token_source == self.auth_env:
+            return (f"replace {self.auth_env}'s value with a GitHub token, or unset it to use "
+                    "gh's login")
+        return f"log gh in again with `gh auth login`, or set {self.auth_env} to a GitHub token"
+
+    def _refused(self, e):
+        """`e`, naming where the refused token came from: a GITHUB_TOKEN
+        exported for other tools is sent before gh's own, and the fix
+        differs."""
+        if self._token_source is None:
+            return e
+        # A token refused here has a token's shape but GitHub refused it:
+        # expired, revoked or without the access it needs.
+        hint = (f"give {self.auth_env} a valid token with that access, or unset it to use "
+                "gh's login"
+                if self._token_source == self.auth_env else self._replace_hint())
+        return CredentialRejected(f"{e.message}; the token came from {self._token_source}",
+                                  instead=f"{e.instead}; or {hint}" if e.instead else hint)
+
     def _call(self, operation, query, variables=None):
-        payload = self._connect().post(operation, query, variables or {})
-        _errors(payload)
+        transport = self._connect()
+        try:
+            payload = transport.post(operation, query, variables or {})
+            _errors(payload)
+        except CredentialRejected as e:
+            raise self._refused(e)
         data = payload.get("data")
         if not isinstance(data, dict):
             raise BackendError("GitHub answered without data")
         return data
 
     def _rest(self, method, path, body=None):
-        return self._connect().rest(method, path, body)
+        transport = self._connect()
+        try:
+            return transport.rest(method, path, body)
+        except CredentialRejected as e:
+            raise self._refused(e)
+
+    def _repo_path(self, suffix):
+        """A REST path under the bound repository, its owner and name quoted."""
+        return "/repos/%s/%s/%s" % (urllib.parse.quote(self.owner, safe=""),
+                                    urllib.parse.quote(self.repo, safe=""), suffix)
 
     def _repo_vars(self, **extra):
         return dict({"owner": self.owner, "repo": self.repo}, **extra)
 
-    # -- the board and its vocabulary ----------------------------------------------
+    # -- the board and its vocabulary -----------------------------------------
 
     def _board(self):
         """{repository, project, field, options}, or without a board
-        {repository, labels}: the node ids the writes need, read once per run."""
+        {repository, labels}: the node ids the writes need, read once per
+        run."""
         if self._board_node is None and not self.board_mode:
             self._board_node = self._read_labels()
         if self._board_node is None:
@@ -407,7 +462,10 @@ query WorkItemBoard($owner: String!, $repo: String!, $number: Int!) {
   }
 }""" % (BOARD, BOARD), self._repo_vars(number=self.project_number))
             except NotFound as e:
-                raise Usage(f"{e.message} (github.owner, github.repo and github.project in the "
+                # One query reads both; GitHub's message names which it could
+                # not resolve.
+                error = _NoBoard if "ProjectV2" in e.message else Usage
+                raise error(f"{e.message} (github.owner, github.repo and github.project in the "
                             "binding name the repository and its Projects board)")
             repository = data.get("repository")
             if not repository:
@@ -415,12 +473,13 @@ query WorkItemBoard($owner: String!, $repo: String!, $number: Int!) {
                             "(github.owner and github.repo in the binding)")
             project = (data.get("repositoryOwner") or {}).get("projectV2")
             if not project:
-                raise Usage(f"{self.owner} has no Projects board #{self.project_number} visible "
-                            "to this token (github.project in the binding)")
+                raise _NoBoard(f"{self.owner} has no Projects board #{self.project_number} "
+                               "visible to this token (github.project in the binding)")
             field = project.get("field") or {}
             if not field.get("id"):
-                raise Usage(f"Projects board #{self.project_number} has no single-select field "
-                            f"named {STATUS_FIELD}, which holds the item states")
+                raise _NoStatusField(f"Projects board #{self.project_number} has no "
+                                     f"single-select field named {STATUS_FIELD}, which holds "
+                                     "the item states")
             self._board_node = {"repository": repository["id"], "project": project["id"],
                                 "field": field["id"], "options": field.get("options") or []}
         return self._board_node
@@ -461,28 +520,47 @@ query WorkItemLabels($owner: String!, $repo: String!, $after: String) {
         a state the board or the repository lacks, before any write."""
         if self.board_mode:
             return self._option_id(state)
+        # Without a board state_names holds only LABEL_STATES, so done and
+        # canceled have no name.
         name = self.state_names.get(state)
-        if state not in LABEL_STATES or not name:
+        if not name:
             return None
         for label in self._board()["labels"]:
             if label["name"].casefold() == name.casefold():
                 return label["id"]
-        raise Usage(f"{self.slug} has no label {name!r} for the {state} state: "
-                    + LABEL_HINT.format(name=name, state=state))
+        raise Usage(f"{self.slug} has no label {name!r} for the {state} state: run `work-item "
+                    "prepare` to create the binding's state labels, or create this one with "
+                    f"`{self._label_command(name)}`, or map states.{state} in the binding to a "
+                    "label the repository has")
+
+    def _label_command(self, name):
+        """The gh command creating label `name` in the bound repository,
+        quoted for a shell: the name is the binding's, which anyone with
+        commit access writes."""
+        return f"gh label create {shlex.quote(name)} --repo {shlex.quote(self.slug)}"
 
     def setup_missing(self):
+        """What the board or the repository lacks for the binding. A
+        repository the token cannot see fails as the binding's error."""
         if self.board_mode:
             try:
                 self._board()
-            except Usage as e:
+            except _NoStatusField as e:
+                return [{"kind": "status_field", "name": STATUS_FIELD, "for": None,
+                         "creatable": False, "how": e.message}]
+            except _NoBoard as e:
                 return [{"kind": "board", "name": f"#{self.project_number}", "for": None,
                          "creatable": False, "how": e.message}]
-            out = []
+            out, seen = [], set()
             for state in ITEM_STATES:
+                name = self.state_names.get(state, "")
+                # One record per option, however many states name it.
+                if name.casefold() in seen:
+                    continue
                 try:
                     self._option_id(state)
                 except Usage:
-                    name = self.state_names.get(state, "")
+                    seen.add(name.casefold())
                     out.append({"kind": "status_option", "name": name, "for": state,
                                 "creatable": False,
                                 "how": f"add the option {name!r} to the {STATUS_FIELD} field of "
@@ -492,15 +570,18 @@ query WorkItemLabels($owner: String!, $repo: String!, $after: String) {
                                        "replaces every option and can clear the items' Status"})
             return out
         have = {label["name"].casefold() for label in self._board()["labels"]}
-        return [{"kind": "label", "name": name, "for": state, "creatable": True,
-                 "how": f"`gh label create {name!r}` in {self.slug}, or `work-item prepare`"}
-                for state, name in self.state_names.items()
-                if state in LABEL_STATES and name and name.casefold() not in have]
+        out = []
+        for state, name in self.state_names.items():
+            if name and name.casefold() not in have:
+                # One record per label, however many states name it.
+                have.add(name.casefold())
+                out.append({"kind": "label", "name": name, "for": state, "creatable": True,
+                            "how": f"`{self._label_command(name)}`, or `work-item prepare`"})
+        return out
 
     def create_missing(self, missing):
         created = []
-        path = "/repos/%s/%s/labels" % (urllib.parse.quote(self.owner, safe=""),
-                                         urllib.parse.quote(self.repo, safe=""))
+        path = self._repo_path("labels")
         for entry in missing:
             if entry["kind"] != "label":
                 continue
@@ -516,7 +597,7 @@ query WorkItemLabels($owner: String!, $repo: String!, $after: String) {
         out = []
         for label in _nodes(node.get("labels")):
             for state, name in self.state_names.items():
-                if state in LABEL_STATES and name.casefold() == label["name"].casefold():
+                if name.casefold() == label["name"].casefold():
                     out.append((state, label))
         return out
 
@@ -546,15 +627,30 @@ query WorkItemLabels($owner: String!, $repo: String!, $after: String) {
                                "holds; its state is refused rather than guessed")
         return None
 
+    @staticmethod
+    def _closed_state(node):
+        """A closed issue's state, by its close reason."""
+        return "canceled" if node.get("stateReason") in ("NOT_PLANNED", "DUPLICATE") else "done"
+
     def _item_state(self, node):
         if node.get("state") == "CLOSED":
-            return "canceled" if node.get("stateReason") in ("NOT_PLANNED", "DUPLICATE") else "done"
+            return self._closed_state(node)
         if not self.board_mode:
             # Several state labels, which a race between two moves can leave,
-            # read as the furthest along; _item keeps them all among the
-            # item's labels, so doctor reports the issue and its fix.
+            # read as the furthest along; _item reports them all as the
+            # item's conflicting states, which doctor's state-conflict check
+            # reports.
             found = {state for state, _ in self._state_labels(node)}
             return next((s for s in reversed(LABEL_STATES) if s in found), "backlog")
+        state = self._board_status(node)
+        # An open issue on a resolved option was moved on the board without
+        # being closed: it reads as still in review, and _item reports both
+        # as its conflicting states.
+        return OPEN_ON_RESOLVED if state in RESOLVED else state
+
+    def _board_status(self, node):
+        """The state the issue's board Status maps to; backlog when it is not
+        on the board or its option is unmapped."""
         entry = self._board_item(node)
         if entry is None:
             return "backlog"
@@ -566,7 +662,7 @@ query WorkItemLabels($owner: String!, $repo: String!, $after: String) {
 query WorkItemViewer { viewer { id login name } }""")["viewer"]
         return self._viewer
 
-    # -- items -------------------------------------------------------------------
+    # -- items ----------------------------------------------------------------
 
     def _item(self, node, order=0):
         ref = self._ref(node)
@@ -590,6 +686,7 @@ query WorkItemViewer { viewer { id login name } }""")["viewer"]
             # finds the open ones by their own `parent`.
             children=[self._ref(c) for c in _nodes(node.get("subIssues"))],
             labels=self._topic_labels(node),
+            conflicting_states=self._conflicting_states(node),
             created=node.get("createdAt"),
             assignee=assignees[0]["login"] if assignees else None,
             description=node.get("body") or "",
@@ -597,17 +694,28 @@ query WorkItemViewer { viewer { id login name } }""")["viewer"]
             order=order,
         )
 
-    def _topic_labels(self, node):
-        """The issue's labels but its one state label: what the method calls
-        labels, which doctor reports. Two or more state labels are all kept,
-        so their conflict is reported too."""
-        names = [label["name"] for label in _nodes(node.get("labels"))]
+    def _topic_label_nodes(self, node):
+        """The issue's label nodes but its state labels: what the method
+        calls labels, which doctor reports."""
         if self.board_mode:
-            return names
-        stated = self._state_labels(node)
-        if len(stated) == 1:
-            names.remove(stated[0][1]["name"])
-        return names
+            return _nodes(node.get("labels"))
+        stated = {label["id"] for _, label in self._state_labels(node)}
+        return [label for label in _nodes(node.get("labels")) if label["id"] not in stated]
+
+    def _topic_labels(self, node):
+        return [label["name"] for label in self._topic_label_nodes(node)]
+
+    def _conflicting_states(self, node):
+        """An open issue's states when it carries more than one state label,
+        in LABEL_STATES order, or when its board Status is a resolved one;
+        [] otherwise."""
+        if node.get("state") == "CLOSED":
+            return []
+        if self.board_mode:
+            state = self._board_status(node)
+            return [OPEN_ON_RESOLVED, state] if state in RESOLVED else []
+        found = {state for state, _ in self._state_labels(node)}
+        return [s for s in LABEL_STATES if s in found] if len(found) > 1 else []
 
     def _issue(self, item_id):
         number = self._number(item_id)
@@ -748,14 +856,15 @@ mutation WorkItemReopen($input: ReopenIssueInput!) {
 }""", {"input": {"issueId": issue_id}})
 
     def _apply_state(self, node, state):
-        """Set `node`'s board Status to `state` and open or close the issue to
-        match: reopen first and close last, so a board automation reacting to
-        either can't overwrite the Status this sets before the close reason,
-        which a closed issue's state is read from, is in place."""
+        """Record `state` on `node` — its board Status, or its state label —
+        and open or close the issue to match: reopen first and close last, so
+        a board automation reacting to either can't overwrite the Status this
+        sets before the close reason, which a closed issue's state is read
+        from, is in place. The board item is found before the reopen, so a
+        refusal there changes nothing."""
+        entry = self._board_item(node) if self.board_mode else None
         closed = node.get("state") == "CLOSED"
-        reason_state = ("canceled" if node.get("stateReason") in ("NOT_PLANNED", "DUPLICATE")
-                        else "done")
-        if closed and (state not in RESOLVED or reason_state != state):
+        if closed and (state not in RESOLVED or self._closed_state(node) != state):
             self._reopen(node["id"])
             closed = False
         if not self.board_mode:
@@ -763,7 +872,6 @@ mutation WorkItemReopen($input: ReopenIssueInput!) {
             if state in RESOLVED and not closed:
                 self._close(node["id"], state)
             return
-        entry = self._board_item(node)
         board_item_id = entry["id"] if entry else self._add_to_board(node["id"])
         self._set_status(board_item_id, state)
         if state in RESOLVED and not closed:
@@ -855,8 +963,17 @@ mutation WorkItemCreateIssue($input: CreateIssueInput!) {
             change["milestoneId"] = self._find_project(project)["id"]
         label_ids = []
         if remove_labels:
-            # By name, as get shows them: the ids are the issue's own labels'.
-            ids = {label["name"]: label["id"] for label in _nodes(node.get("labels"))}
+            # By name, as get shows them: a state label is not one, and
+            # changes only through a move.
+            ids = {label["name"]: label["id"] for label in self._topic_label_nodes(node)}
+            if not self.board_mode:
+                states = {label["name"].casefold(): state
+                          for state, label in self._state_labels(node)}
+                for name in remove_labels:
+                    if name.casefold() in states:
+                        raise Usage(f"{name!r} is {item_id}'s {states[name.casefold()]} state "
+                                    f"label; a state changes through a move: work-item move "
+                                    f"{item_id} <state>")
             missing = [name for name in remove_labels if name not in ids]
             if missing:
                 raise Usage(f"{item_id} has no label {', '.join(missing)}")
@@ -951,7 +1068,8 @@ mutation WorkItemBlock($input: AddBlockedByInput!) {
         blocker = self._issue(blocker_id)
         if item["id"] == blocker["id"]:
             raise Usage("an item cannot block itself")
-        self._item(item)  # refuses an issue with more blockers than one read holds
+        # Refuses an issue with more blockers than one read holds.
+        self._item(item)
         existing = any(self._ref(b) == self._ref(blocker)
                        for b in _nodes(item.get("blockedBy")))
         if remove and existing:
@@ -960,7 +1078,7 @@ mutation WorkItemBlock($input: AddBlockedByInput!) {
             self._block(item["id"], blocker["id"])
         return self.get_item(item_id)
 
-    # -- projects ----------------------------------------------------------------
+    # -- projects -------------------------------------------------------------
 
     def _repo_milestones(self):
         """The repository's milestones, open and closed, read once per run and
@@ -1062,8 +1180,7 @@ query WorkItemMilestones($owner: String!, $repo: String!, $after: String) {
             raise Usage(f"a {what} date is YYYY-MM-DD")
 
     def _milestone_path(self, number=None):
-        base = "/repos/%s/%s/milestones" % (urllib.parse.quote(self.owner, safe=""),
-                                            urllib.parse.quote(self.repo, safe=""))
+        base = self._repo_path("milestones")
         return base if number is None else f"{base}/{number}"
 
     def _write_milestone(self, number, change):

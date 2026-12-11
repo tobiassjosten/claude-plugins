@@ -13,7 +13,7 @@ import json
 import os
 import re
 
-from .model import ITEM_STATES, PROJECT_STATES
+from .model import ITEM_STATES, PROJECT_STATES, RESOLVED
 
 PATH = os.path.join(".claude", "work-item-source.json")
 VERSION = 1
@@ -52,7 +52,8 @@ BACKEND_KEYS = {
 CREDENTIAL_KEYS = ("auth_env", "email_env")
 # Keys holding a whole number rather than a string: the GitHub project's number.
 INTEGER_KEYS = {("github", "project")}
-# Keys holding an id prefix, which ids then start with: `<prefix>-<n>`.
+# Id prefixes held to the shape their backend parses ids with: upper-case
+# letters and digits, starting with a letter, as in `GH-12`.
 PREFIX_KEYS = {("github", "prefix")}
 
 
@@ -135,6 +136,27 @@ def _check_state_map(name, value, states, required, errors):
             errors.append(f"{name}: missing {', '.join(missing)}")
 
 
+def _check_github_names(states, board, errors):
+    """GitHub reads an open issue's state from its option or label name, so
+    two open states sharing one would read back as one of them. A closed
+    issue reads by its close reason, so done and canceled may share an option
+    with each other, never with an open state.
+    Without a board the label states are checked as the backend names them,
+    defaults included."""
+    from .backends.github import DEFAULT_LABELS, LABEL_STATES
+    states = states if isinstance(states, dict) else {}
+    named = {k: v for k, v in states.items() if isinstance(v, str) and v.strip()}
+    if not board:
+        named = dict(DEFAULT_LABELS, **{k: v for k, v in named.items() if k in LABEL_STATES})
+    by_name = {}
+    for state, name in named.items():
+        by_name.setdefault(name.strip().casefold(), []).append(state)
+    for name, shared in by_name.items():
+        if len(shared) > 1 and not set(shared) <= set(RESOLVED):
+            errors.append(f"states: {', '.join(shared)} all name {named[shared[0]]!r}; each state "
+                          "needs a name of its own")
+
+
 def validate(data):
     """Every problem with `data`, as readable strings; [] when it is valid."""
     errors = []
@@ -186,6 +208,8 @@ def validate(data):
     _check_state_map("states", data.get("states"), ITEM_STATES, named, errors)
     _check_state_map("project_states", data.get("project_states"), PROJECT_STATES,
                      backend in NAMED_PROJECT_STATES, errors)
+    if backend == "github" and isinstance(block, dict):
+        _check_github_names(data.get("states"), "project" in block, errors)
 
     method = data.get("method")
     if method is not None:

@@ -117,12 +117,32 @@ class SchemaInStepTest(unittest.TestCase):
     def test_credential_variable_names_agree(self):
         names = ("LINEAR_API_KEY", "MY_LINEAR", "LINEAR", "JIRA_EMAIL", "AWS_SECRET_ACCESS_KEY",
                  "linear_api_key", "_LINEAR", "GITHUB_TOKEN")
-        for backend, keys in (("linear", ("auth_env",)), ("jira", ("auth_env", "email_env"))):
+        for backend, keys in (("linear", ("auth_env",)), ("jira", ("auth_env", "email_env")),
+                              ("github", ("auth_env",))):
             for key in keys:
                 pattern = self.schema["properties"][backend]["properties"][key]["pattern"]
                 for name in names:
                     self.assertEqual(bool(re.match(pattern, name)),
                                      config.credential_name_ok(backend, name), (backend, key, name))
+
+    def test_id_prefixes_agree(self):
+        for backend, key in config.PREFIX_KEYS:
+            pattern = self.schema["properties"][backend]["properties"][key]["pattern"]
+            for prefix in ("GH", "WID2", "gh", "2GH", "G-H", "G_H", ""):
+                data = {"version": 1, "backend": backend,
+                        backend: {"owner": "o", "repo": "r", key: prefix}}
+                valid = not any(e.startswith(f"{backend}.{key}:") for e in config.validate(data))
+                self.assertEqual(bool(re.match(pattern, prefix)), valid, (backend, prefix))
+
+    def test_integer_keys_agree(self):
+        for backend, key in config.INTEGER_KEYS:
+            minimum = self.schema["properties"][backend]["properties"][key]["minimum"]
+            self.assertEqual(self.schema["properties"][backend]["properties"][key]["type"], "integer")
+            for value in (minimum - 1, minimum):
+                data = {"version": 1, "backend": backend,
+                        backend: {"owner": "o", "repo": "r", key: value}, "states": {}}
+                valid = not any(e.startswith(f"{backend}.{key}:") for e in config.validate(data))
+                self.assertEqual(valid, value >= minimum, (backend, value))
 
 
 if __name__ == "__main__":

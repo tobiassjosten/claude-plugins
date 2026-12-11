@@ -11,11 +11,15 @@ import http.server
 import io
 import json
 import os
+import shlex
+import socket
+import subprocess
 import threading
 import unittest
 from unittest import mock
 
 import support
+import github_fake
 from github_fake import STATES, FakeGitHub
 from workitem import cli, config, errors, gates
 from workitem.backends import github
@@ -63,6 +67,10 @@ class GithubCase(unittest.TestCase):
     def bind(self, **block):
         self.repo.write(self.tree, ".claude/work-item-source.json", json.dumps(binding(**block)))
 
+    def bind_states(self, states):
+        self.repo.write(self.tree, ".claude/work-item-source.json",
+                        json.dumps(dict(binding(), states=states)))
+
     def run_cli(self, *argv, stdin=""):
         out = io.StringIO()
         with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(out), \
@@ -84,9 +92,7 @@ class GithubCase(unittest.TestCase):
         return self.fake.add_milestone(title, f"Status: now\nDone when: {title} ships\n", **kw)
 
     def mutations(self):
-        return [name for name, _ in self.fake.calls if not name.startswith(("WorkItemBoard",
-                "WorkItemIssue", "WorkItemViewer", "WorkItemMilestones", "WorkItemComments",
-                "WorkItemLabels"))]
+        return list(self.fake.mutations)
 
 
 class ConfigTest(unittest.TestCase):
@@ -114,6 +120,27 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.validate(data), [], "labels have default names")
         self.assertEqual(config.validate(dict(data, states={"todo": "ready"})), [])
         self.assertEqual(config.validate(dict(binding(), project_states={"now": "Now"})), [])
+
+    def test_two_states_never_share_a_name(self):
+        shared = dict(STATES, in_review="todo")
+        self.assertEqual(config.validate(dict(binding(), states=shared)),
+                         ["states: todo, in_review all name 'Todo'; each state needs a name of "
+                          "its own"])
+        labels = binding()
+        del labels["github"]["project"]
+        del labels["states"]
+        # Without a board the defaults count: todo's label is "todo".
+        self.assertEqual(config.validate(dict(labels, states={"backlog": "TODO"})),
+                         ["states: todo, backlog all name 'todo'; each state needs a name of "
+                          "its own"])
+        self.assertEqual(config.validate(dict(labels, states={"done": "todo"})), [],
+                         "done is a close reason there, never a label")
+        # A closed issue reads by its close reason, never its Status.
+        self.assertEqual(config.validate(dict(binding(), states=dict(STATES, canceled="Done"))),
+                         [])
+        self.assertEqual(config.validate(dict(binding(), states=dict(STATES, in_review="Done"))),
+                         ["states: in_review, done all name 'Done'; each state needs a name of "
+                          "its own"])
 
 
 class OfflineTest(GithubCase):
@@ -185,6 +212,66 @@ class ReadTest(GithubCase):
         self.assertEqual(titles("--state", "todo,in_progress"), ["Mine in A", "Theirs in B"])
         states = [v.get("states") for name, v in self.fake.calls if name == "WorkItemIssues"]
         self.assertEqual(states[-1], ["OPEN"], "open states read open issues only")
+        self.assertEqual(titles("--state", "done,canceled"), ["Closed"])
+        states = [v.get("states") for name, v in self.fake.calls if name == "WorkItemIssues"]
+        self.assertEqual(states[-1], ["CLOSED"], "resolved states read closed issues only")
+
+    def test_only_this_boards_status_counts(self):
+        m = self.now()
+        self.fake.add_issue("Two boards", "Todo", milestone=m, other_boards=[("board-9", "Done")])
+        self.fake.add_issue("Elsewhere", on_board=False, other_boards=[("board-9", "In Progress")])
+        got = {i["title"]: i["state"] for i in self.ok("list")}
+        self.assertEqual(got, {"Two boards": "todo", "Elsewhere": "backlog"})
+
+    def test_an_open_issue_on_a_resolved_option_is_a_conflict(self):
+        # Dragged to Done on the board without being closed: still in review,
+        # and doctor says so.
+        m = self.now()
+        n = self.fake.add_issue("Dragged", "Done", milestone=m, assignee="tess", body=ANATOMY)
+        item = self.ok("get", f"GH-{n}")
+        self.assertEqual((item["state"], item["conflicting_states"]), ("in_review", ["in_review", "done"]))
+        self.assertEqual([i["title"] for i in self.ok("list", "--state", "in_review")], ["Dragged"])
+        self.assertEqual(self.ok("list", "--state", "done"), [])
+        conflict = [f for f in self.ok("doctor")["findings"] if f["check"] == "state-conflict"]
+        self.assertEqual([(f["subject"]["id"], f["message"]) for f in conflict],
+                         [(f"GH-{n}", "records in_review, done at once, reading as in_review")])
+        item = self.ok("move", f"GH-{n}", "done")
+        self.assertEqual((item["state"], item.get("conflicting_states")), ("done", None))
+        self.assertEqual(self.fake.issues[n]["state"], "CLOSED")
+
+    def test_names_match_whatever_their_case(self):
+        # GitHub answers the repository in its own case; options and titles
+        # are matched as the binding writes them, whatever the case.
+        self.fake = FakeGitHub(options=["backlog", "todo", "in progress", "in review", "DONE",
+                                        "canceled"])
+        self.fake.repository["nameWithOwner"] = "Acme/Widgets"
+        m = self.now()
+        blocker = self.fake.add_issue("Blocker", "todo", milestone=m)
+        n = self.fake.add_issue("Blocked", "in progress", milestone=m, assignee="tess")
+        self.fake.block(blocker, n)
+        item = self.ok("get", f"GH-{n}")
+        self.assertEqual((item["state"], item["blocked_by"]), ("in_progress", [f"GH-{blocker}"]))
+        self.assertEqual(self.ok("move", f"GH-{n}", "done")["state"], "done")
+        self.assertEqual(self.ok("project", "get", "export")["name"], "Export")
+
+    def test_an_issue_on_more_boards_than_one_read_holds(self):
+        n = self.fake.add_issue("Crowded", "Todo",
+                                other_boards=[(f"board-{i}", "Done") for i in range(2, 22)])
+        body = self.fails(errors.BACKEND, "get", f"GH-{n}")
+        self.assertEqual(body["message"], "GH-1 is on more Projects boards than one read holds; "
+                                          "its state is refused rather than guessed")
+
+    def test_more_blockers_or_labels_than_one_read_holds(self):
+        n = self.fake.add_issue("Blocked")
+        for i in range(51):
+            self.fake.block(self.fake.add_issue(f"B{i}"), n)
+        self.assertEqual(self.fails(errors.BACKEND, "get", f"GH-{n}")["message"],
+                         "GH-1 has more blockers than one read holds; they are refused rather "
+                         "than cut short")
+        many = self.fake.add_issue("Labelled", labels=[f"l{i}" for i in range(51)])
+        self.assertEqual(self.fails(errors.BACKEND, "get", f"GH-{many}")["message"],
+                         f"GH-{many} has more labels than one read holds; they are refused "
+                         "rather than cut short")
 
     def test_a_listing_pages_and_refuses_to_truncate(self):
         for n in range(150):
@@ -192,6 +279,21 @@ class ReadTest(GithubCase):
         self.assertEqual(len(self.ok("list")), 150)
         with mock.patch.object(github, "MAX_PAGES", 1):
             self.assertIn("refused rather than cut short", self.fails(errors.BACKEND, "list")["message"])
+
+    def test_comments_and_milestones_page_and_refuse_to_truncate(self):
+        n = self.fake.add_issue("Talked about")
+        for i in range(150):
+            self.fake._add_comment({"subjectId": self.fake.issues[n]["id"], "body": f"c{i}"})
+            self.fake.add_milestone(f"M{i}")
+        comments = self.ok("get", f"GH-{n}", "--comments")["comments"]
+        self.assertEqual([c["body"] for c in comments], [f"c{i}" for i in range(150)])
+        self.assertEqual(len(self.ok("project", "list")), 150)
+        with mock.patch.object(github, "MAX_PAGES", 1):
+            self.assertEqual(self.fails(errors.BACKEND, "get", f"GH-{n}", "--comments")["message"],
+                             f"more than 100 comments on GH-{n}; read them on GitHub")
+            self.assertEqual(self.fails(errors.BACKEND, "project", "list")["message"],
+                             "more than 100 milestones; a read is refused rather than cut short. "
+                             "Delete finished milestones on GitHub.")
 
     def test_comments(self):
         n = self.fake.add_issue("Talked about")
@@ -221,6 +323,15 @@ class BoardTest(GithubCase):
         self.fake.add_issue("Queued", "Todo")
         self.assertEqual(self.ok("list")[0]["state"], "todo")
 
+    def test_release_refuses_a_board_without_todo_before_any_write(self):
+        self.fake = FakeGitHub(options=["In Progress", "Done"])
+        m = self.now()
+        n = self.fake.add_issue("Working", "In Progress", milestone=m, assignee="tess")
+        body = self.fails(errors.USAGE, "release", f"GH-{n}")
+        self.assertIn("states.todo", body["message"])
+        self.assertEqual(self.mutations(), [])
+        self.assertEqual(self.ok("get", f"GH-{n}")["assignee"], "tess")
+
     def test_a_state_the_board_lacks(self):
         self.fake = FakeGitHub(options=["Todo", "Done"])
         m = self.now()
@@ -231,6 +342,16 @@ class BoardTest(GithubCase):
 
 
 class WriteTest(GithubCase):
+    def test_done_and_canceled_may_share_an_option(self):
+        self.bind_states(dict(STATES, canceled="Done"))
+        self.fake = FakeGitHub(options=["Backlog", "Todo", "In Progress", "In Review", "Done"])
+        done = self.fake.add_issue("Shipped", "Todo")
+        dropped = self.fake.add_issue("Dropped", "Todo")
+        self.assertEqual(self.ok("move", f"GH-{done}", "done")["state"], "done")
+        self.assertEqual(self.ok("move", f"GH-{dropped}", "canceled")["state"], "canceled")
+        self.assertEqual([self.ok("get", f"GH-{n}")["state"] for n in (done, dropped)],
+                         ["done", "canceled"])
+
     def test_create(self):
         m = self.now()
         blocker = self.fake.add_issue("First", "Todo", milestone=m)
@@ -241,13 +362,24 @@ class WriteTest(GithubCase):
         self.assertEqual(item["description"], ANATOMY)
         loose = self.ok("create", "--title", "Idea")
         self.assertEqual((loose["state"], loose.get("project")), ("backlog", None))
-        self.assertIsNotNone(self.fake.issues[3]["item"], "backlog items are put on the board too")
+        self.assertIsNotNone(self.fake.issues[int(loose["id"].split("-")[1])]["item"],
+                             "backlog items are put on the board too")
 
     def test_create_refuses_before_writing(self):
         self.fails(errors.USAGE, "create", "--title", "Queued", "--state", "todo")
         self.fails(errors.NOT_FOUND, "create", "--title", "X", "--project", "Nope")
         self.fails(errors.NOT_FOUND, "create", "--title", "X", "--blocked-by", "GH-9")
         self.assertEqual(self.mutations(), [])
+
+    def test_a_create_whose_blocker_link_fails_says_how_to_finish(self):
+        blocker = self.fake.add_issue("First")
+        self.fake.refuse.add("addBlockedBy")
+        body = self.fails(errors.BACKEND, "create", "--title", "Second", "--blocked-by",
+                          f"GH-{blocker}")
+        self.assertEqual(body["message"], "GH-2 was created, but linking its blockers failed "
+                                          "(GH-1: GitHub: addBlockedBy was refused); finish with "
+                                          "`work-item link GH-2 --blocked-by GH-1` rather than "
+                                          "creating it again")
 
     def test_a_create_whose_board_step_fails_says_how_to_finish(self):
         self.fake.refuse.add("addProjectV2ItemById")
@@ -265,6 +397,22 @@ class WriteTest(GithubCase):
         self.assertEqual(issue["stateReason"], "NOT_PLANNED")
         self.assertEqual(self.ok("move", f"GH-{n}", "todo")["state"], "todo")
         self.assertEqual(issue["state"], "OPEN")
+
+    def test_a_repeated_resolved_move_closes_once(self):
+        m = self.now()
+        n = self.fake.add_issue("Work", "In Progress", milestone=m)
+        self.ok("move", f"GH-{n}", "done")
+        self.assertEqual(self.ok("move", f"GH-{n}", "done")["state"], "done")
+        self.assertEqual(self.mutations().count("WorkItemClose"), 1)
+        self.assertNotIn("WorkItemReopen", self.mutations())
+
+    def test_a_refused_board_lookup_reopens_nothing(self):
+        m = self.now()
+        n = self.fake.add_issue("Crowded", "Done", milestone=m, closed="COMPLETED",
+                                other_boards=[(f"board-{i}", "Done") for i in range(2, 22)])
+        self.assertIn("refused rather than guessed",
+                      self.fails(errors.BACKEND, "move", f"GH-{n}", "todo")["message"])
+        self.assertEqual((self.fake.issues[n]["state"], self.mutations()), ("CLOSED", []))
 
     def test_a_board_automation_cannot_turn_canceled_into_done(self):
         self.fake.close_sets_done = True
@@ -337,6 +485,14 @@ class ProjectTest(GithubCase):
                          "Status: now\nPriority: 2\nDone when: editors can download CSV\n\nShared context.\n")
         self.assertEqual(self.ok("project", "get", "Export")["description"], "Shared context.")
 
+    def test_a_hand_edited_header(self):
+        self.fake.add_milestone("Edited", "status: NOW\r\npriority: soon\r\n\r\nNotes")
+        project = self.ok("project", "get", "Edited")
+        self.assertEqual((project["status"], project.get("priority"), project["description"]),
+                         ("now", None, "Notes"))
+        self.fake.add_milestone("Zero", "Status: next\nPriority: 0\n")
+        self.assertIsNone(self.ok("project", "get", "Zero").get("priority"))
+
     def test_a_milestone_without_a_header(self):
         self.fake.add_milestone("Old", "Just notes.")
         self.fake.add_milestone("Closed", "", state="CLOSED")
@@ -352,6 +508,8 @@ class ProjectTest(GithubCase):
         self.assertEqual((project["name"], project["priority"], project["start"], project["target"],
                           project["status"], project["done_when"]),
                          ("CSV export", 1, "2026-12-14", "2026-12-18", "now", "Export ships"))
+        self.assertEqual(self.fake.rest_calls[-1][2]["due_on"], "2026-12-18T12:00:00Z",
+                         "noon UTC, so the date reads back as the same day anywhere")
         self.fails(errors.USAGE, "project", "edit", "1", "--target", "18/12")
         self.fails(errors.USAGE, "project", "edit", "1", "--done-when", "two\nlines")
         self.assertIsNone(self.ok("project", "edit", "1", "--target", "").get("target"))
@@ -381,6 +539,26 @@ class ProjectTest(GithubCase):
         self.assertEqual([r["item"]["id"] for r in result["ready"]], ["GH-2", "GH-1"])
         self.assertEqual(result["next_project"]["name"], "Upcoming")
 
+    def test_a_title_two_milestones_share_is_refused(self):
+        self.now()
+        self.now()
+        body = self.fails(errors.USAGE, "project", "get", "Export")
+        self.assertEqual(body["message"], "2 milestones are titled 'Export'; give one's number (1, 2)")
+
+    def test_a_number_wins_over_a_title(self):
+        self.fake.add_milestone("Alpha")
+        self.fake.add_milestone("1")
+        self.assertEqual(self.ok("project", "get", "1")["name"], "Alpha")
+
+    def test_unprioritised_projects_follow_their_due_dates(self):
+        late = self.fake.add_milestone("Late", "Status: now\n", due="2026-12-20T08:00:00Z")
+        soon = self.fake.add_milestone("Soon", "Status: now\n", due="2026-12-10T08:00:00Z")
+        self.fake.add_issue("In late", "Todo", milestone=late)
+        self.fake.add_issue("In soon", "Todo", milestone=soon)
+        self.assertEqual([p["name"] for p in self.ok("project", "list")], ["Soon", "Late"])
+        self.assertEqual([r["item"]["title"] for r in self.ok("queue")["ready"]],
+                         ["In soon", "In late"])
+
     def test_an_unknown_project(self):
         self.assertIn("no milestone", self.fails(errors.NOT_FOUND, "project", "get", "9")["message"])
 
@@ -405,12 +583,36 @@ class CredentialTest(GithubCase):
         self.assertIn("does not give a GitHub token", body["message"])
         self.assertEqual((self.tokens, self.fake.calls), ([], []))
 
+    def test_a_token_from_gh_that_is_not_a_token(self):
+        with mock.patch.dict(os.environ), mock.patch.object(github, "_gh_token", lambda: "bogus"):
+            os.environ.pop("GITHUB_TOKEN")
+            body = self.fails(errors.CREDENTIAL_REJECTED, "list")
+        self.assertIn("gh auth token does not give a GitHub token", body["message"])
+        self.assertEqual(body["instead"], "log gh in again with `gh auth login`, or set "
+                                          "GITHUB_TOKEN to a GitHub token")
+
     def test_graphql_errors(self):
         self.fake.answer = {"errors": [{"type": "INSUFFICIENT_SCOPES", "message": "needs project"}]}
         body = self.fails(errors.CREDENTIAL_REJECTED, "list")
+        self.assertEqual(body["message"], "GitHub refused the token (needs project); the token "
+                                          "came from GITHUB_TOKEN")
         self.assertIn("gh auth refresh -s project", body["instead"])
+        self.assertTrue(body["instead"].endswith("; or give GITHUB_TOKEN a valid token with "
+                                                 "that access, or unset it to use gh's login"))
+        self.fake.answer = {"errors": [{"type": "FORBIDDEN", "message": "no access"}]}
+        self.assertIn("refused the token (no access)",
+                      self.fails(errors.CREDENTIAL_REJECTED, "list")["message"])
         self.fake.answer = {"errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}
         self.assertIn("rate limit", self.fails(errors.BACKEND, "list")["message"])
+
+    def test_a_refusal_of_gh_token_names_gh(self):
+        self.fake.answer = {"errors": [{"type": "INSUFFICIENT_SCOPES", "message": "needs project"}]}
+        with mock.patch.dict(os.environ), mock.patch.object(github, "_gh_token", lambda: "gho_x"):
+            os.environ.pop("GITHUB_TOKEN")
+            body = self.fails(errors.CREDENTIAL_REJECTED, "list")
+        self.assertTrue(body["message"].endswith("; the token came from gh auth token"))
+        self.assertTrue(body["instead"].endswith("; or log gh in again with `gh auth login`, or "
+                                                 "set GITHUB_TOKEN to a GitHub token"))
 
 
 class LabelCase(GithubCase):
@@ -418,14 +620,15 @@ class LabelCase(GithubCase):
 
     def setUp(self):
         super().setUp()
-        self.bind()
         for name in ("todo", "in progress", "in review", "bug"):
             self.fake.label(name)
 
-    def bind(self, **block):
+    def bind(self, states=None, **block):
         data = binding(**block)
         del data["github"]["project"]
         del data["states"]
+        if states:
+            data["states"] = states
         self.repo.write(self.tree, ".claude/work-item-source.json", json.dumps(data))
 
     def names(self, number):
@@ -440,19 +643,31 @@ class LabelModeTest(LabelCase):
         self.fake.labelled("Working", ("in progress", "bug"), milestone=m)
         self.fake.labelled("Racing", ("todo", "in review"), milestone=m)
         self.fake.labelled("Shipped", ("in progress",), closed="COMPLETED")
-        got = {i["title"]: (i["state"], i.get("labels")) for i in self.ok("list")}
-        self.assertEqual(got, {"Loose": ("backlog", None), "Queued": ("todo", None),
-                               "Working": ("in_progress", ["bug"]),
-                               "Racing": ("in_review", ["todo", "in review"]),
-                               "Shipped": ("done", None)})
+        got = {i["title"]: (i["state"], i.get("labels"), i.get("conflicting_states"))
+               for i in self.ok("list")}
+        self.assertEqual(got, {"Loose": ("backlog", None, None), "Queued": ("todo", None, None),
+                               "Working": ("in_progress", ["bug"], None),
+                               "Racing": ("in_review", None, ["todo", "in_review"]),
+                               "Shipped": ("done", None, None)})
         self.assertNotIn("WorkItemBoard", [name for name, _ in self.fake.calls])
+
+    def test_doctor_reports_two_state_labels_with_a_move(self):
+        m = self.now()
+        self.fake.labelled("Racing", ("todo", "in review", "bug"), milestone=m, body=ANATOMY)
+        findings = {f["check"]: f for f in self.ok("doctor")["findings"]
+                    if f["subject"].get("id") == "GH-1"}
+        self.assertEqual(findings["state-conflict"]["fix"],
+                         {"decide": "which state it is in: `work-item move GH-1 <state>` leaves "
+                                    "only that state's record"})
+        self.assertEqual(findings["labels-off"]["fix"],
+                         {"command": ["work-item", "edit", "GH-1", "--remove-label", "bug"]},
+                         "labels-off never strips a state label")
 
     def test_no_project_scope_is_needed(self):
         self.fake.labelled("Loose")
         self.ok("list")
-        queries = [v for name, v in self.fake.calls if name in ("WorkItemIssues", "WorkItemIssue")]
-        self.assertTrue(queries)
-        self.assertIn("issue", self.ok("capabilities")["notes"][0])
+        self.assertEqual([name for name, _ in self.fake.calls], ["WorkItemLabels", "WorkItemIssues"])
+        self.assertIn("state label", self.ok("capabilities")["notes"][0])
         # projectItems is never selected: the fake's schema check would
         # accept it, so check the query text the backend builds.
         self.assertNotIn("projectItems", github.GithubBackend(config.load(self.tree)).issue_fields)
@@ -463,6 +678,9 @@ class LabelModeTest(LabelCase):
         item = self.ok("claim", f"GH-{n}")
         self.assertEqual((item["state"], item["assignee"]), ("in_progress", "tess"))
         self.assertEqual(self.names(n), ["bug", "in progress"])
+        # The new label first, so the issue never reads as backlog between.
+        self.assertEqual(self.mutations(),
+                         ["WorkItemAssign", "WorkItemAddLabels", "WorkItemRemoveLabels"])
         self.assertEqual(self.ok("move", f"GH-{n}", "in_review")["state"], "in_review")
         self.assertEqual(self.ok("move", f"GH-{n}", "done")["state"], "done")
         self.assertEqual((self.names(n), self.fake.issues[n]["stateReason"]), (["bug"], "COMPLETED"))
@@ -475,6 +693,24 @@ class LabelModeTest(LabelCase):
         n = self.fake.labelled("Work", ("in progress",), milestone=m, assignee="tess")
         self.assertEqual(self.ok("release", f"GH-{n}")["state"], "todo")
         self.assertEqual(self.names(n), ["todo"])
+
+    def test_a_state_label_is_not_removed_by_edit(self):
+        n = self.fake.labelled("Work", ("in progress", "bug"), milestone=self.now())
+        body = self.fails(errors.USAGE, "edit", f"GH-{n}", "--remove-label", "in progress")
+        self.assertEqual(body["message"], f"'in progress' is GH-{n}'s in_progress state label; a "
+                                          f"state changes through a move: work-item move GH-{n} "
+                                          "<state>")
+        self.assertEqual((self.mutations(), self.names(n)), ([], ["bug", "in progress"]))
+
+    def test_labels_match_whatever_their_case(self):
+        self.fake.labels.clear()
+        for name in ("Todo", "In Progress", "In Review"):
+            self.fake.label(name)
+        n = self.fake.labelled("Work", ("In Progress",), milestone=self.now())
+        self.assertEqual(self.ok("get", f"GH-{n}")["state"], "in_progress")
+        self.assertEqual(self.ok("move", f"GH-{n}", "todo")["state"], "todo")
+        self.assertEqual(self.names(n), ["Todo"])
+        self.assertEqual(self.ok("prepare", "--check"), {"created": [], "missing": []})
 
     def test_a_race_is_resolved_by_the_next_move(self):
         m = self.now()
@@ -491,23 +727,62 @@ class LabelModeTest(LabelCase):
         self.assertEqual(self.ok("create", "--title", "Never", "--state", "canceled")["state"], "canceled")
 
     def test_a_missing_label_is_refused_before_any_write(self):
-        self.repo.write(self.tree, ".claude/work-item-source.json", json.dumps(dict(
-            json.loads(self.repo.read(self.tree, ".claude/work-item-source.json")),
-            states={"todo": "ready"})))
+        self.bind(states={"todo": "ready"})
         m = self.now()
         n = self.fake.labelled("Loose", milestone=m)
         body = self.fails(errors.USAGE, "move", f"GH-{n}", "todo")
-        self.assertIn("gh label create 'ready'", body["message"])
+        self.assertEqual(body["message"], "acme/widgets has no label 'ready' for the todo state: "
+                                          "run `work-item prepare` to create the binding's state "
+                                          "labels, or create this one with `gh label create ready "
+                                          "--repo acme/widgets`, or map states.todo in the "
+                                          "binding to a label the repository has")
         self.assertEqual(self.mutations(), [])
+
+    def test_a_label_hint_is_quoted_for_a_shell(self):
+        name = "it's $(touch pwned)"
+        self.bind(states={"todo": name})
+        n = self.fake.labelled("Loose", milestone=self.now())
+        body = self.fails(errors.USAGE, "move", f"GH-{n}", "todo")
+        self.assertIn(f"`gh label create {shlex.quote(name)} --repo acme/widgets`", body["message"])
+        how = [m["how"] for m in self.ok("prepare", "--check")["missing"]]
+        self.assertEqual(how, [f"`gh label create {shlex.quote(name)} --repo acme/widgets`, or "
+                               "`work-item prepare`"])
 
     def test_a_mapped_backlog_label(self):
         self.fake.label("icebox")
-        self.repo.write(self.tree, ".claude/work-item-source.json", json.dumps(dict(
-            json.loads(self.repo.read(self.tree, ".claude/work-item-source.json")),
-            states={"backlog": "icebox"})))
+        self.bind(states={"backlog": "icebox"})
         n = self.fake.labelled("Cold", ("icebox",))
         self.assertEqual(self.ok("get", f"GH-{n}")["state"], "backlog")
         self.assertNotIn("labels", self.ok("get", f"GH-{n}"))
+        warm = self.fake.labelled("Warm", ("todo", "bug"), milestone=self.now())
+        self.assertEqual(self.ok("move", f"GH-{warm}", "backlog")["state"], "backlog")
+        self.assertEqual(self.names(warm), ["bug", "icebox"])
+        new = self.ok("create", "--title", "Idea")
+        self.assertEqual(self.names(int(new["id"].split("-")[1])), ["icebox"])
+
+    def test_an_unusable_binding_is_not_an_empty_board(self):
+        self.bind(owner="someone-else")
+        self.assertIn("github.owner", self.fails(errors.USAGE, "list")["message"])
+
+    def test_labels_page(self):
+        self.fake.labels.clear()
+        for i in range(120):
+            self.fake.label(f"area-{i}")
+        for name in ("todo", "in progress", "in review"):
+            self.fake.label(name)
+        n = self.fake.labelled("Loose", milestone=self.now())
+        self.assertEqual(self.ok("move", f"GH-{n}", "todo")["state"], "todo")
+        with mock.patch.object(github, "MAX_PAGES", 1):
+            self.assertEqual(self.fails(errors.BACKEND, "list")["message"],
+                             "more than 100 labels in acme/widgets; a read is refused rather "
+                             "than cut short")
+
+    def test_a_repeated_resolved_move_closes_once(self):
+        n = self.fake.labelled("Work", ("in progress",), milestone=self.now())
+        self.ok("move", f"GH-{n}", "canceled")
+        self.assertEqual(self.ok("move", f"GH-{n}", "canceled")["state"], "canceled")
+        self.assertEqual(self.mutations().count("WorkItemClose"), 1)
+        self.assertNotIn("WorkItemReopen", self.mutations())
 
 
 class PrepareTest(LabelCase):
@@ -533,6 +808,15 @@ class PrepareTest(LabelCase):
         self.assertEqual(self.ok("prepare"), {"created": [], "missing": []})
         self.assertEqual(len(self.fake.rest_calls), 3)
 
+    def test_a_backlog_label_is_created_grey(self):
+        self.bind(states={"backlog": "icebox"})
+        created = self.ok("prepare")["created"]
+        self.assertEqual([c["name"] for c in created], ["todo", "in progress", "in review", "icebox"])
+        bodies = {call[2]["name"]: call[2] for call in self.fake.rest_calls}
+        self.assertEqual(bodies["icebox"], {"name": "icebox", "color": "ededed",
+                                            "description": "work-item: in the backlog, not yet "
+                                                           "queued"})
+
     def test_doctor_reports_what_prepare_fixes(self):
         findings = [f for f in self.ok("doctor")["findings"] if f["check"] == "tracker-setup"]
         self.assertEqual(len(findings), 3)
@@ -546,26 +830,72 @@ class BoardPrepareTest(GithubCase):
         self.assertEqual(result["created"], [])
         self.assertEqual([m["for"] for m in result["missing"]], ["backlog", "in_review", "canceled"])
         self.assertIn("never added through the API", result["missing"][0]["how"])
-        self.assertEqual(self.mutations(), [])
+        self.assertEqual((self.mutations(), self.fake.rest_calls), ([], []))
 
     def test_a_missing_board_is_reported(self):
         self.bind(project=7)
         missing = self.ok("prepare", "--check")["missing"]
         self.assertEqual([(m["kind"], m["creatable"]) for m in missing], [("board", False)])
+        self.bind()
+        self.fake.status_field = False
+        missing = self.ok("prepare", "--check")["missing"]
+        self.assertEqual([(m["kind"], m["name"]) for m in missing], [("status_field", "Status")])
+        self.assertIn("has no single-select field named Status", missing[0]["how"])
+
+    def test_one_record_per_missing_option(self):
+        # done and canceled may share an option; missing, it is one record.
+        self.bind_states(dict(STATES, canceled="Done"))
+        self.fake = FakeGitHub(options=["Backlog", "Todo", "In Progress", "In Review"])
+        missing = self.ok("prepare", "--check")["missing"]
+        self.assertEqual([(m["kind"], m["name"], m["for"]) for m in missing],
+                         [("status_option", "Done", "done")])
+
+    def test_a_repository_it_cannot_see_is_the_bindings_error(self):
+        self.bind(repo="gadgets")
+        self.assertIn("github.repo", self.fails(errors.USAGE, "prepare", "--check")["message"])
 
     def test_a_complete_board_lacks_nothing(self):
         self.assertEqual(self.ok("prepare", "--check"), {"created": [], "missing": []})
 
 
+class GhTokenTest(unittest.TestCase):
+    def test_gh_fails_open(self):
+        with mock.patch.object(github.shutil, "which", return_value=None):
+            self.assertEqual(github._gh_token(), "")
+        with mock.patch.object(github.shutil, "which", return_value="/usr/bin/gh"):
+            for outcome in (subprocess.CompletedProcess([], 1, "", "not logged in"),
+                            subprocess.TimeoutExpired("gh", 5), OSError("gone")):
+                run = mock.Mock(side_effect=outcome) if isinstance(outcome, Exception) \
+                    else mock.Mock(return_value=outcome)
+                with mock.patch.object(github.subprocess, "run", run):
+                    self.assertEqual(github._gh_token(), "", outcome)
+            ok = subprocess.CompletedProcess([], 0, "gho_abc\n", "")
+            with mock.patch.object(github.subprocess, "run", return_value=ok) as run:
+                self.assertEqual(github._gh_token(), "gho_abc")
+            self.assertEqual(run.call_args.args[0],
+                             ["gh", "auth", "token", "--hostname", "github.com"])
+
+
+class FakeTest(unittest.TestCase):
+    def test_a_connection_needs_a_page_size_github_accepts(self):
+        for args in ({}, {"first": 0}, {"first": 101}):
+            with self.assertRaises(github_fake.Failure, msg=args):
+                github_fake.connection([], args)
+        self.assertEqual(github_fake.connection([1, 2, 3], {"first": 2})["nodes"], [1, 2])
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
-    """Answers each request with the next canned (status, body) of the server."""
+    """Answers each request with the next canned (status, body, headers) of
+    the server."""
 
     def _answer(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
         self.server.seen.append((self.command, self.path, dict(self.headers), body))
-        status, text = self.server.answers.pop(0)
+        status, text, extra = self.server.answers.pop(0)
         self.send_response(status)
+        for name, value in extra.items():
+            self.send_header(name, value)
         if 300 <= status < 400:
             self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/elsewhere")
         self.send_header("Content-Type", "application/json")
@@ -590,8 +920,8 @@ class HttpTransportTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
 
-    def answer(self, status, body):
-        self.server.answers.append((status, body))
+    def answer(self, status, body, headers=None):
+        self.server.answers.append((status, body, headers or {}))
 
     def test_graphql_with_a_bearer_token(self):
         self.answer(200, '{"data": {"viewer": {"id": "u"}}}')
@@ -615,11 +945,28 @@ class HttpTransportTest(unittest.TestCase):
                                     (404, '{"message": "Not Found"}', errors.NotFound),
                                     (422, '{"message": "Validation Failed"}', errors.Usage),
                                     (500, "", errors.BackendError),
+                                    (502, '{"errors": [{"message": "x"}]}', errors.BackendError),
                                     (200, "<html>", errors.BackendError),
                                     (200, "[]", errors.BackendError)):
             self.answer(status, body)
             with self.assertRaises(error, msg=(status, body)):
                 self.transport.rest("PATCH", "/repos/a/b/milestones/1", {})
+
+    def test_rate_limits(self):
+        self.answer(429, '{"message": "x"}')
+        with self.assertRaises(errors.BackendError) as caught:
+            self.transport.rest("PATCH", "/repos/a/b/milestones/1", {})
+        self.assertEqual(caught.exception.message, "GitHub's rate limit was hit (x)")
+        self.answer(403, '{"message": "Forbidden"}', {"X-RateLimit-Remaining": "0"})
+        with self.assertRaises(errors.BackendError) as caught:
+            self.transport.post("WorkItemViewer", "query WorkItemViewer { viewer { id } }", {})
+        self.assertEqual(caught.exception.message, "GitHub's rate limit was hit (Forbidden)")
+
+    def test_graphql_errors_with_an_error_status_reach_the_caller(self):
+        answer = {"errors": [{"type": "NOT_FOUND", "message": "gone"}]}
+        self.answer(502, json.dumps(answer))
+        self.assertEqual(self.transport.post("WorkItemViewer",
+                                             "query WorkItemViewer { viewer { id } }", {}), answer)
 
     def test_a_redirect_is_not_followed(self):
         self.answer(302, "{}")
@@ -627,6 +974,68 @@ class HttpTransportTest(unittest.TestCase):
             self.transport.post("WorkItemViewer", "query WorkItemViewer { viewer { id } }", {})
         self.assertIn("redirect (HTTP 302)", caught.exception.message)
         self.assertEqual(len(self.server.seen), 1, "the token went nowhere else")
+
+
+class CutShortHandler(http.server.BaseHTTPRequestHandler):
+    status = 200
+
+    def do_POST(self):
+        self.send_response(self.status)
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        self.wfile.write(b'{"data"')
+
+    def log_message(self, *args):
+        pass
+
+
+class SocketFailuresTest(unittest.TestCase):
+    QUERY = "query WorkItemViewer { viewer { id } }"
+
+    def test_an_answer_cut_short(self):
+        server = http.server.HTTPServer(("127.0.0.1", 0), CutShortHandler)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
+                         daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        transport = github.Transport("ghp_test", 5, url=f"http://127.0.0.1:{server.server_port}")
+        with self.assertRaises(errors.BackendError) as caught:
+            transport.post("WorkItemViewer", self.QUERY, {})
+        self.assertEqual(caught.exception.message, "GitHub's answer was cut short (IncompleteRead)")
+        CutShortHandler.status = 500
+        self.addCleanup(setattr, CutShortHandler, "status", 200)
+        with self.assertRaises(errors.BackendError) as caught:
+            transport.post("WorkItemViewer", self.QUERY, {})
+        self.assertEqual(caught.exception.message, "GitHub answered HTTP 500, its answer cut short")
+
+    def test_the_timeout_reaches_the_request(self):
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)  # accepted by the backlog, never answered
+        transport = github.Transport("ghp_test", 0.3,
+                                     url=f"http://127.0.0.1:{listener.getsockname()[1]}")
+        outcome = []
+
+        def post():
+            try:
+                transport.post("WorkItemViewer", self.QUERY, {})
+            except errors.BackendError as e:
+                outcome.append(e.message)
+
+        # In a thread, so a timeout that never reaches the socket fails this
+        # test rather than hanging the suite.
+        caller = threading.Thread(target=post, daemon=True)
+        caller.start()
+        caller.join(5)
+        self.assertFalse(caller.is_alive(), "the request outlived its timeout")
+        self.assertIn("unreachable", outcome[0])
+
+    def test_an_unreachable_server(self):
+        closed = github.Transport("ghp_test", 5, url="http://127.0.0.1:9")
+        with self.assertRaises(errors.BackendError) as caught:
+            closed.post("WorkItemViewer", self.QUERY, {})
+        self.assertIn("GitHub is unreachable", caught.exception.message)
 
 
 if __name__ == "__main__":

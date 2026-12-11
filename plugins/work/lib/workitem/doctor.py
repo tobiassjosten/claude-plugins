@@ -26,7 +26,7 @@ SECTIONS = ("Context", "Acceptance Criteria", "Definition of Done")
 
 ITEM_CHECKS = ("needs-project", "todo-outside-active", "placeholder-queued",
                "in-flight-outside-now", "todo-not-ready", "in-flight-unassigned",
-               "parent-item", "labels-off")
+               "state-conflict", "parent-item", "labels-off")
 PROJECT_CHECKS = ("no-done-when", "now-undated", "now-overrun", "now-too-long",
                   "now-finished", "closed-with-open-items")
 MARKER_CHECKS = ("marker-stale", "marker-duplicate", "marker-gone-tree", "in-flight-unbound")
@@ -41,6 +41,7 @@ RULES = {
     "in-flight-outside-now": "method.md § Working and closing a project",
     "todo-not-ready": "method.md § Definition of Ready",
     "in-flight-unassigned": "method.md § The lifecycle",
+    "state-conflict": "method.md § The lifecycle",
     "parent-item": "method.md § One project per effort, never a parent item",
     "labels-off": "method.md § Project status is the roadmap",
     "no-done-when": "method.md § A project is a finite bet",
@@ -168,6 +169,13 @@ def _item_findings(items, projects, has_assignees, hierarchy=False, labels_allow
             out.append(_finding("in-flight-unassigned", subject,
                                 f"{item.state} with no assignee",
                                 _decide(f"who holds it: claim it, or `work-item release {item.id}`")))
+
+        if len(item.conflicting_states) > 1:
+            out.append(_finding("state-conflict", subject,
+                                "records " + ", ".join(item.conflicting_states)
+                                + f" at once, reading as {item.state}",
+                                _decide(f"which state it is in: `work-item move {item.id} "
+                                        "<state>` leaves only that state's record")))
 
         if hierarchy and parents and item.children:
             out.append(_finding("parent-item", subject,
@@ -347,9 +355,9 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
     in the repository, where another tree's item may live only on its branch.
     `only_project` narrows the item and project checks to one project, and
     skips the marker checks, which are about the whole repository. `setup` is
-    the backend's setup_missing(): what the tracker lacks for the binding. `hierarchy`
-    says the source has parent items and labels; `labels_allowed` is the
-    binding's `method.labels`.
+    the backend's setup_missing(): what the tracker lacks for the binding.
+    `hierarchy` says the source has parent items and labels; `labels_allowed`
+    is the binding's `method.labels`.
     """
     skipped = {}
     if not has_assignees:
@@ -379,7 +387,7 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
 
     findings = (_setup_findings(setup)
                 + _item_findings(items, projects, has_assignees, hierarchy=hierarchy,
-                               labels_allowed=labels_allowed, parents=only_project is None)
+                                 labels_allowed=labels_allowed, parents=only_project is None)
                 + _project_findings(projects, items, today, timebox_days))
     if only_project is None:
         findings += _marker_findings(markers, items, mine, this_tree, check_other_trees)

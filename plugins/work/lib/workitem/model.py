@@ -40,6 +40,9 @@ class Item:
     parent: Optional[str] = None
     children: List[str] = field(default_factory=list)
     labels: List[str] = field(default_factory=list)
+    # The states an item records at once, e.g. two GitHub state labels, or an
+    # open GitHub issue on a done board option; `state` is the one it reads as.
+    conflicting_states: List[str] = field(default_factory=list)
     created: Optional[str] = None
     assignee: Optional[str] = None
     description: str = ""

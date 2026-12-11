@@ -63,7 +63,7 @@ Committed, so every worktree shares it. Credentials never go in it.
 
 The full rules are in [`schema/work-item-source.schema.json`](schema/work-item-source.schema.json); `work-item config validate` checks them.
 
-**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (`LINEAR_API_KEY` by default; an upper-case name containing the tracker's, so a committed binding can't name an unrelated secret) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key; see [the Linear mapping](docs/mappings/linear.md). For GitHub it is a token with the repo scope, and the project scope for a Projects board, `GITHUB_TOKEN` by default, falling back to `gh auth token`; see [the GitHub mapping](docs/mappings/github.md).
+**Credentials** for API-backed trackers are a personal key per developer, named by `auth_env` (an upper-case name containing the tracker's, so a committed binding can't name an unrelated secret) and looked up in the environment, then the tree's `.env.local`, then the main checkout's `.env.local`. For Linear it is a personal API key, `LINEAR_API_KEY` by default; see [the Linear mapping](docs/mappings/linear.md). For GitHub it is a token with the repo scope, and the project scope for a Projects board (a fine-grained token: Issues, and Projects for a board, read and write), `GITHUB_TOKEN` by default, falling back to `gh auth token`; see [the GitHub mapping](docs/mappings/github.md).
 
 ## The `work-item` CLI
 
