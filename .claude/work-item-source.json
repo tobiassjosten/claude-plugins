@@ -1,6 +1,7 @@
 {
+  "$schema": "https://raw.githubusercontent.com/tobiassjosten/claude-plugins/main/plugins/work/schema/work-item-source.schema.json",
   "version": 1,
   "backend": "github",
   "github": { "owner": "tobiassjosten", "repo": "claude-plugins", "prefix": "GH" },
-  "verification": "CLAUDE.md § Verification: make check"
+  "verification": "CLAUDE.md § Verification"
 }
