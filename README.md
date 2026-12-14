@@ -4,7 +4,7 @@ A Claude Code plugin marketplace for planning and delivering work by one method,
 
 | Plugin | What it carries | Enable | Status |
 |---|---|---|---|
-| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; reviewing (`/work:review`, `/work:polish`, `/work:review-pr`, `/work:verify`) and delivering (`/work:commit`, `/work:ship`, `/work:abandon`, `/work:release`), the task marker and the worktree procedures, planning (`/work:shape`, `/work:add`, `/work:groom`), running work (`/work:next`, `/work:forge`, `/work:mill`) and moving a project onto it (`/work:migrate`) | user-wide or per project | ported, not yet enabled |
+| [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; reviewing (`/work:review`, `/work:polish`, `/work:review-pr`, `/work:verify`) and delivering (`/work:commit`, `/work:ship`, `/work:abandon`, `/work:release`), the task marker and the worktree procedures, planning (`/work:shape`, `/work:add`, `/work:groom`), running work (`/work:next`, `/work:forge`, `/work:mill`) and moving a project onto it (`/work:migrate`) | user-wide or per project | enabled |
 
 One plugin, because its parts lean on each other's files throughout: shipping runs the review, the review targets trees and names the task marker, and the method's gates read that marker. Should a later plugin join it, it reaches `work` only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only.
 
@@ -66,6 +66,8 @@ or add the checkout as a marketplace — a marketplace added from a local path l
 ```
 
 Plugins installed from GitHub are copies in `~/.claude/plugins/cache/`; editing this checkout does not change them.
+
+This repository enables the published `work` for its own sessions, in `.claude/settings.json`, so a session here runs that copy, not the checkout. To try edits here, turn it off on your machine in the uncommitted `.claude/settings.local.json` — `{"enabledPlugins": {"work@tobiassjosten": false}}` — and load the checkout with `--plugin-dir`. Use that rather than the local-path marketplace here: how it interacts with the project's GitHub marketplace of the same name is still to check (below).
 
 Before every change:
 

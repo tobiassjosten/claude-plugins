@@ -20,6 +20,8 @@ The `tobiassjosten` Claude Code plugin marketplace. [README.md](README.md) cover
 
 The CLI's Linear and GitHub backends talk to live trackers, and so will the planned Jira one. Develop and test them against the file backends and fixtures; never run `work-item` — or any script — against a live tracker, read-only included, without asking first.
 
+The one exception is this repository's own work: its items live in its GitHub issues, bound in `.claude/work-item-source.json`, and the `work` plugin's hooks and `/work:*` skills may read and write them there through `work-item` — its milestones and state labels included.
+
 ## Scope
 
 Commit only in this repository. Changes the plugins imply elsewhere — the dotfiles' skills and global `CLAUDE.md`, Lumus's own rules and hooks — are proposed, and made in those repositories' own sessions.
