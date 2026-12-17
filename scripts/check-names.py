@@ -6,8 +6,7 @@
 - No SKILL.md frontmatter sets `name`, so each skill's name is its directory
   name and the two cannot disagree.
 
-Adapted from the claude-stim marketplace's script of the same name. Prints every
-problem and exits 1 if there is any.
+Prints every problem and exits 1 if there is any.
 """
 
 import json
