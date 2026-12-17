@@ -1,12 +1,13 @@
 # tobiassjosten — Claude Code plugins
 
-A Claude Code plugin marketplace for planning and delivering work by one method, the same way whatever a project tracks work in. The method — week-sized projects as Now/Next/Later bets, items with Context / Acceptance Criteria / Definition of Done, a gated lifecycle, one task per tree — lives here once, and a project opts in by enabling a plugin rather than by documenting the method itself.
+A Claude Code plugin marketplace. Each plugin carries one way of working — how a change gets from idea to the default branch, how a project documents itself — and lives here once, so a project opts in by enabling the plugin rather than by writing the rules into its own files.
 
 | Plugin | What it carries | Enable | Status |
 |---|---|---|---|
 | [`work`](plugins/work/) | The method, the `work-item` CLI over every tracker, the rule hooks and gates, `/work:adhoc`; reviewing (`/work:review`, `/work:polish`, `/work:review-pr`, `/work:verify`) and delivering (`/work:commit`, `/work:ship`, `/work:abandon`, `/work:release`), the task marker and the worktree procedures, planning (`/work:shape`, `/work:add`, `/work:groom`), running work (`/work:next`, `/work:forge`, `/work:mill`) and moving a project onto it (`/work:migrate`) | user-wide or per project | enabled |
+| [`docs`](plugins/docs/) | The documentation standard (`docs:approach`) — small single-topic pages under `docs/`, precise indexes, thin `CLAUDE.md` files — and `/docs:init`, which points a project at it | per project, through `/docs:init`, or user-wide | available |
 
-One plugin, because its parts lean on each other's files throughout: shipping runs the review, the review targets trees and names the task marker, and the method's gates read that marker. Should a later plugin join it, it reaches `work` only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only.
+Each plugin stands alone and is enabled on its own. Within one, the parts may lean on each other's files: `work`'s shipping runs its review, the review targets trees and names the task marker, and the method's gates read that marker. Across plugins, one reaches another only through its skills and its `bin/` commands, never its files, because `${CLAUDE_PLUGIN_ROOT}` names a plugin's own directory only; and where it uses another plugin, it detects the absence and degrades rather than assuming it.
 
 ## Install
 
@@ -50,6 +51,8 @@ claude plugin marketplace remove tobiassjosten --scope local
 ```
 
 `work` can equally be enabled user-wide, in `~/.claude/settings.json`, for its review and shipping commands everywhere. Tracked work is a separate opt-in: a project turns the method on by committing `.claude/work-item-source.json`, and without one the session-start hook says so in one line and the gates stay silent. See the [`work` README](plugins/work/README.md).
+
+To put a project on `docs`, make the plugin available in a session there — installed at any scope as above, or loaded with `--plugin-dir` — and run `/docs:init`: along with the `docs/` structure and the `CLAUDE.md` pointer, it writes the project-scope marketplace and `docs@tobiassjosten` entries above for you. See the [`docs` README](plugins/docs/README.md).
 
 ## Develop
 
