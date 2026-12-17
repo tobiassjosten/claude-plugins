@@ -23,9 +23,26 @@ def install_table():
     return dict(INSTALL_ROW.findall((INIT / "SKILL.md").read_text()))
 
 
+# The passages that take over an earlier setup, which name a plan directory and
+# temporary documents in order to report them: (file, heading that opens the
+# passage, the line start that ends it).
+TAKEOVER_PASSAGES = [
+    ("skills/init/SKILL.md", "## 2. Take over an earlier setup", "\n## 3. "),
+    ("README.md", "## Taking over an earlier setup", "\n## "),
+]
+
+
 def plugin_texts():
+    """Every Markdown file of the plugin, with the takeover passages cut."""
+    cuts = {PLUGIN / path: (start, end) for path, start, end in TAKEOVER_PASSAGES}
     for path in sorted(PLUGIN.rglob("*.md")):
-        yield path, path.read_text()
+        text = path.read_text()
+        if path in cuts:
+            start, end = cuts[path]
+            head, found, tail = text.partition(start + "\n")
+            assert found, f"{path}: no {start!r}"
+            text = head + tail[tail.index(end) + 1:]
+        yield path, text
 
 
 class TemplatesTest(unittest.TestCase):

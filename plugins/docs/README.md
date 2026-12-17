@@ -24,12 +24,18 @@ Outstanding work has no place in `docs/` under the standard: it belongs in the p
 - A `## Documentation` paragraph in `CLAUDE.md` telling Claude to follow `docs:approach` and document in the same pull request.
 - The `tobiassjosten` marketplace and `docs@tobiassjosten` in `.claude/settings.json`.
 
-It never overwrites an existing file: it adds to `docs/INDEX.md`, `CLAUDE.md` and `.claude/settings.json` only what is missing, and reports anything else — a plan or other outstanding work found in `docs/`, a `docs/approach.md` summarising a standard, a page directly in `docs/` that `docs/INDEX.md` does not link, a `CLAUDE.md` section that explains rather than instructs — for you to decide. It is safe to run again, and ends with what it created, what it changed and what it left for you.
+Apart from a takeover you approve (below), it never overwrites an existing file: it adds to `docs/INDEX.md`, `CLAUDE.md` and `.claude/settings.json` only what is missing, and reports anything else — a plan or other outstanding work found in `docs/`, a page directly in `docs/` that `docs/INDEX.md` does not link, a `CLAUDE.md` section that explains rather than instructs — for you to decide. It is safe to run again, and ends with what it created, what it changed and what it left for you.
+
+## Taking over an earlier setup
+
+A project set up by an earlier documentation standard — a `docs/approach.md` summarising it, and a `CLAUDE.md` pointer naming another plugin's `…:approach` skill or `@`-importing `docs/approach.md` — is recognised by that structure, whatever the standard was called. Before setting anything up, `/docs:init` proposes the takeover and writes only what you approve: deleting `docs/approach.md`, replacing the old pointer with this plugin's, and removing the plugin that pointer names from `enabledPlugins` in `.claude/settings.json`, with its marketplace entry when no other enabled plugin uses that marketplace and it is not the one this plugin comes from. A `docs/plan/` directory or `## Temporary` entries in `docs/INDEX.md` are reported as work to move into your tracker, and the old plugin's entries in `.claude/settings.local.json` or your user settings as yours to remove; it changes none of them. Declining the pointer's replacement stops the run with nothing written, since setting up beside the old pointer would leave `CLAUDE.md` pointing at two standards.
+
+The detection and the edits are [`bin/docs-takeover`](bin/docs-takeover), which the skill calls: `docs-takeover detect` lists the proposals as JSON without writing, and `docs-takeover apply <id>...` carries out the chosen ones.
 
 ## Development
 
 ```sh
-(cd plugins/docs/tests && python3 -m unittest discover)   # the templates match the skill
+(cd plugins/docs/tests && python3 -m unittest discover)   # the templates match the skill; docs-takeover
 ```
 
 `make check` at the root runs it with the rest. The skills themselves are prose: check a change to `/docs:init` by running it with `claude -p --plugin-dir plugins/docs '/docs:init'` in a scratch repository, empty and with existing files.
