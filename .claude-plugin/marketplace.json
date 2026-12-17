@@ -1,13 +1,18 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "tobiassjosten",
-  "description": "Tobias Sjösten's Claude Code plugins for planning and delivering work",
+  "description": "Tobias Sjösten's Claude Code plugins, each carrying one way of working that a project opts into by enabling it",
   "owner": { "name": "Tobias Sjösten" },
   "plugins": [
     {
       "name": "work",
       "source": "./plugins/work",
       "description": "Plan, review and deliver work by one method — week-sized Now/Next/Later projects, issues with Context, Acceptance Criteria and Definition of Done, a gated lifecycle, fanned-out review and gated shipping — whatever the project tracks work in"
+    },
+    {
+      "name": "docs",
+      "source": "./plugins/docs",
+      "description": "How a project documents itself — small single-topic pages under docs/, listed in precise indexes, with thin CLAUDE.md files that link into them — carried as one standard the project points at rather than copies"
     }
   ]
 }
