@@ -49,14 +49,16 @@ Reason: both live on `origin/<default>`, so the hook is no weaker an opt-in than
 
 ## Landing
 
-Both routes land the same way, and `/work:ship` does everything up to the landing itself on both, from the main checkout after `ExitWorktree keep`:
+Both routes land the same way, and `/work:ship` does everything up to the landing itself on both, from the main checkout after `ExitWorktree keep`. It does it all **under the landing lock** (`bin/landing`, in the repository's common git directory), taken before step 1 and released once the outcome is known, so the landings of several sessions shipping from their own trees run one at a time in the one main checkout (`publish.md` § *What concurrent ships may rely on*):
 
 1. **Fetch, from the main checkout** — `git fetch origin`. This is the fetch the landing is decided on. Step 2 of the integration also fetches, from the tree, but that one only prepares: it feeds step 3's opt-in and trust reads, step 4's rebase and `check`. A fetch writes nothing but the remote-tracking refs, which every tree of a repository shares, so running one from the tree touches neither `origin` nor the local default branch; what matters is that the decision to land rests on a fetch made after the session left the tree, immediately before the landing.
 2. **Sync** — if the local `<default>` is an ancestor of `origin/<default>` and behind it, `git merge --ff-only origin/<default>`. A local `<default>` that is not an ancestor (commits never pushed) is left alone; the containment test below names them. A sync git declines because a file in the main checkout is in the way stops the run with nothing moved.
 3. **Empty range** — the branch is already on `origin/<default>` (`git merge-base --is-ancestor <branch> origin/<default>`), as after an earlier push that reported failure but landed. Nothing is pushed and no refusal applies: the sync was the whole landing, and the run goes on to removal — the hook is not called. `origin/<default>` may by now have moved past the branch; that does not matter.
-4. **Moved remote** — `origin/<default>` is not contained in the branch: someone landed since step 4's rebase. Nothing has moved but the sync; `/work:ship` re-enters the tree (`EnterWorktree` with `path`), picks the route again on the new tip, rebases, re-verifies and lands again, within a bounded number of rebases (`publish.md` step 6, *Retry onto a moved remote*). It stops past that bound, on a failed re-entry, or wherever the resumed steps stop — a route stop, a conflict, a red re-verify, a refusal from `check`.
+4. **Moved remote** — `origin/<default>` is not contained in the branch: someone landed since step 4's rebase. Nothing has moved but the sync; `/work:ship` re-enters the tree (`EnterWorktree` with `path`), picks the route again on the new tip, rebases, re-verifies and lands again, within the rebase budget, which rebases forced by other trees' landings do not spend (`publish.md` step 4, and step 6, *Retry onto a moved remote*). It stops once that budget is spent, on a failed re-entry, or wherever the resumed steps stop — a route stop, a conflict, a red re-verify, a refusal from `check`.
 5. **Preconditions** — the main checkout is on `<default>`, and the local `<default>` is contained in the branch (`git merge-base --is-ancestor <default> <branch>`; otherwise `git log --oneline <branch>..<default>` shows the commits never pushed from it, which the user resolves first — the branch is never rebased onto them).
-6. **The landing.** Generic route: `git merge --ff-only <branch>`, then `git push origin <default>`, restoring with `git reset --keep ORIG_HEAD` on a push that does not report success. Hook route: the identity check, then `integrate land` — which lands the same way, deciding its refusals first.
+6. **The landing.** Generic route: `landing land`, which records the local default branch's commit, runs `git merge --ff-only <branch>`, then `git push origin <default>`, restoring to the recorded commit on a push that does not report success — never a ref any other merge in the checkout rewrites. Hook route: the identity check, then `integrate land` — which lands the same way, deciding its refusals first.
+
+**`land` and `abandon` run under the skill's lock, and a hook must not take or release it.** `/work:ship` holds it across `land` and its own outcome check, and `/work:abandon` across its fetch, sync and `abandon`; a hook runs as part of the same session, so its `landing acquire` would succeed at once, and any release it then made would free the skill's lock and let another ship interleave. A hook that serializes something of its own beyond the landing uses a lock of its own.
 
 ## `integrate`
 
@@ -92,9 +94,10 @@ Steps are those of `publish.md` § *Integrate from a linked worktree*, which `/w
 | 4: rebase onto `origin/<default>` | `/work:ship` (and re-verifies) | `/work:ship` (and re-verifies) |
 | preflight | — | the identity check, then `integrate check`, in the tree |
 | 5: ask about ignored files not declared disposable, `ExitWorktree keep` | `/work:ship` | `/work:ship` |
-| 6: fetch from the main checkout, sync, empty range, moved remote, preconditions (*Landing* 1–5) | `/work:ship` | `/work:ship`; an empty range skips `land` |
-| 6: fast-forward the local default branch onto the branch, then `git push origin <default>`, restoring on failure | `/work:ship` | the identity check, then `integrate land`, in the main checkout |
+| 6: take the landing lock, then fetch from the main checkout, sync, empty range, moved remote, preconditions (*Landing* 1–5) | `/work:ship` | `/work:ship`; an empty range skips `land` |
+| 6: fast-forward the local default branch onto the branch, then `git push origin <default>`, restoring on failure | `/work:ship`, through `landing land` | the identity check, then `integrate land`, in the main checkout, under the skill's lock |
 | verify the outcome | — | `/work:ship` (below) |
+| release the landing lock | `/work:ship` | `/work:ship` |
 | 7: remove the tree and branch | `/work:ship`, with `provision teardown` first, if provided | `/work:ship`, with `provision teardown` first, if provided |
 | 8: report, then advance the task (`ship/SKILL.md` § 5) | `/work:ship` | `/work:ship` |
 
@@ -184,10 +187,10 @@ A project may provide either hook-point without the other: `provision` alone pai
 
 ## Wired in
 
-- `/work:ship` (`publish.md` § *Integrate from a linked worktree*): the three-state trust check at step 3, the identity check and `integrate check` before leaving the tree, *Landing* 1–5 on both routes, the identity check and `integrate land` in place of the generic fast-forward and push, the outcome table, the `disposable` list in step 5's question about ignored files, `provision teardown` before removal, and *Finishing by hand* split by route.
+- `/work:ship` (`publish.md` § *Integrate from a linked worktree*): the three-state trust check at step 3, the identity check and `integrate check` before leaving the tree, *Landing* 1–5 on both routes, the landing lock around step 6 on both routes, the identity check and `integrate land` in place of the generic `landing land`, the outcome table, the `disposable` list in step 5's question about ignored files, `provision teardown` before removal, and *Finishing by hand* split by route.
 - `/work:ship` passes `--verified-tree`; `/work:mill` reaches all of it through `/work:ship`. `/work:commit` reaches none of it: it only commits.
 - `workspace-tree.md` step 7: `provision run` once the plan is approved, granted in `/work:next`'s `allowed-tools` when `/work:next` is invoked; `/work:forge` and `/work:mill` reach the step by following `/work:next`, and grant it in their own `allowed-tools` — and `/work:forge <project>`'s background agents run it in each item's tree, in that item's *Preparing* step, after any deferred reset, where it is prompted for (*Calling convention*).
-- `/work:abandon` (`abandon/SKILL.md`): `ExitWorktree keep` from a tree it was invoked in, the one confirmation listing what would be lost, the fetch and sync, the abandon-time trust test and `integrate abandon`, `provision teardown`, and the removal — forced only where that confirmation listed the reason.
+- `/work:abandon` (`abandon/SKILL.md`): `ExitWorktree keep` from a tree it was invoked in, the one confirmation listing what would be lost, the fetch and sync, the abandon-time trust test and `integrate abandon`, under the landing lock with the fetch and sync, `provision teardown`, and the removal — forced only where that confirmation listed the reason.
 
 ## Settled with the first consumer
 
