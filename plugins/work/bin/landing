@@ -1,0 +1,358 @@
+#!/bin/sh
+# Serialize the landings of several /work:ship sessions in one main checkout,
+# and run the generic route's landing itself (docs/publish.md § Integrate from
+# a linked worktree, step 6).
+#
+# Usage: landing acquire [--wait <seconds>] [--for <label>]
+#        landing release
+#        landing status
+#        landing land --branch <branch> --default <default>
+#        landing record --from <commit> --to <commit>
+#        landing overtaken --from <commit> --to <commit>
+#
+# Every tree of a repository lands through the same main checkout, so its
+# state lives in the repository's common git directory: the lock
+# `landing.lock`, and the log `landings` of what landed under it.
+#
+# The lock is a symbolic link whose target text names its holder. Creating one
+# is atomic and fails when it exists, so it is taken and its holder recorded in
+# one step. The holder is the Claude session process the command runs under,
+# found by walking up the process tree to the first process that is Claude
+# Code (by its name, or its command line for an install run by node); a
+# command run outside Claude (a user finishing by hand) is held by its parent
+# shell. WORK_LANDING_SESSION=<pid> names the holder directly, for the tests.
+# A holder is recorded as its pid and start time, so a reused pid is not
+# mistaken for it: a holder is alive while a process with that pid runs with
+# that start time, and a lock whose holder is gone is taken over.
+#
+# acquire     takes the lock, trying for at most --wait seconds (default 50,
+#             well under the Bash tool's timeout; the caller repeats it).
+#             --for labels the holder (a branch, say), so that whoever waits
+#             can tell which ship holds it. Taking it again while this holder
+#             has it succeeds. Exit 0 acquired, 1 held by another live session
+#             (named).
+# release     frees the lock if this holder has it. Exit 0 freed, or nothing to
+#             free; 1 held by another live session, which keeps it.
+# status      prints `free`, or `held` or `stale` with the holder. Exit 0.
+# land        under the lock, in the main checkout on <default>: records the
+#             default branch's commit, fast-forwards it to <branch> and pushes
+#             it as `git push origin <default>`. On a push that does not
+#             succeed it resets to the recorded commit, never ORIG_HEAD, which
+#             another session's merge may have rewritten, then fetches and
+#             decides. Its last line is `result: <token>`:
+#             0 landed (also a push reported as failed that landed anyway,
+#               with the local default branch left at the recorded commit);
+#             10 refused (the fast-forward or the push declined; nothing
+#               landed);
+#             11 retry (origin's default branch moved and is not in <branch>);
+#             12 unknown (the fetch after a failed push failed: check before
+#               re-running anything);
+#             1 failure (the reset after a failed push failed).
+# record      logs a landing made under the lock by other means (an integrate
+#             hook's `land`): the default branch's commit before, and the
+#             branch's tip landed.
+# overtaken   exit 0 when the landings logged here lead from <from> to <to>:
+#             origin's default branch moved only because trees of this
+#             repository landed. Exit 1 otherwise.
+#
+# Exit status 2 is bad usage, a git directory not found or not writable, or a
+# command that needs the lock run without holding it.
+set -u
+
+die() { printf 'landing: %s\n' "$1" >&2; exit 2; }
+say() { printf 'landing: %s\n' "$1" >&2; }
+
+[ $# -ge 1 ] || die "usage: landing acquire|release|status|land|record|overtaken"
+cmd=$1
+shift
+case $cmd in
+-h | --help)
+	sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+	exit 0
+	;;
+acquire | release | status | land | record | overtaken) ;;
+*) die "unknown command: $cmd" ;;
+esac
+
+gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+	die "not in a git repository"
+lock=$gitdir/landing.lock
+guard=$gitdir/landing.lock.takeover
+log=$gitdir/landings
+
+# The start time of a process, as `ps` prints it in UTC with single spaces;
+# empty when no such process runs.
+started() { # <pid>
+	TZ=UTC ps -p "$1" -o lstart= 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'
+}
+
+# Whether a process is Claude Code: named claude, or a node process running
+# its package (an npm install, whose process is named node).
+is_claude() { # <pid>
+	_c=$(ps -p "$1" -o comm= 2>/dev/null | sed 's/^ *//; s/ *$//')
+	[ "${_c##*/}" = claude ] && return 0
+	_a=$(ps -p "$1" -o args= 2>/dev/null) || return 1
+	_first=${_a%% *}
+	[ "${_first##*/}" = claude ] && return 0
+	case $_a in *node*/claude-code/*) return 0 ;; esac
+	return 1
+}
+
+# The pid this command is held by, and how it was found: WORK_LANDING_SESSION,
+# else the nearest Claude ancestor, else the parent shell.
+session_pid() {
+	if [ -n "${WORK_LANDING_SESSION:-}" ]; then
+		echo "$WORK_LANDING_SESSION given"
+		return
+	fi
+	_p=$PPID
+	while [ -n "$_p" ] && [ "$_p" -gt 1 ]; do
+		is_claude "$_p" && { echo "$_p claude"; return; }
+		_p=$(ps -p "$_p" -o ppid= 2>/dev/null | tr -d ' ')
+	done
+	echo "$PPID shell"
+}
+
+# The lock's target text: pid, start time, the epoch second it was taken and
+# the --for label, separated by `;`, which no `ps` start time contains and
+# the label has removed.
+holder_text() { readlink "$lock" 2>/dev/null; }
+field() { # <holder text> <n>
+	printf '%s\n' "$1" | cut -d ';' -f "$2"
+}
+digits() { # <value>: whether it is a non-empty run of digits
+	case $1 in '' | *[!0-9]*) return 1 ;; esac
+}
+describe() { # <holder text>
+	_label=$(field "$1" 4)
+	_since=$(field "$1" 3)
+	_pid=$(field "$1" 1)
+	# Lock text is read back as data: anything not digits stays out of
+	# arithmetic, which some shells evaluate as an expression.
+	digits "$_pid" || _pid='?'
+	if digits "$_since"; then
+		_for="$(($(date +%s) - _since))s"
+	else
+		_for='an unknown time'
+	fi
+	[ -n "$_label" ] && printf '%s, ' "$_label"
+	printf 'pid %s (started %s), holding it for %s' "$_pid" "$(field "$1" 2)" "$_for"
+}
+# mine, alive or gone, for a holder text.
+judge() { # <holder text>
+	_pid=$(field "$1" 1)
+	_start=$(field "$1" 2)
+	if ! digits "$_pid"; then
+		echo gone
+	elif [ "$_pid" = "$me_pid" ] && [ "$_start" = "$me_start" ]; then
+		echo mine
+	elif [ "$(started "$_pid")" = "$_start" ]; then
+		echo alive
+	else
+		echo gone
+	fi
+}
+
+need_lock() {
+	_h=$(holder_text) || die "the landing lock is not held (landing acquire first)"
+	case $(judge "$_h") in
+	mine) ;;
+	alive) die "the landing lock is held by another session: $(describe "$_h")" ;;
+	gone) die "the landing lock is not held by this session, and its holder is gone ($(describe "$_h")): landing acquire takes it over" ;;
+	esac
+}
+
+need_commit() { # <name> <value>
+	[ -n "$2" ] || die "missing --$1"
+	git rev-parse --verify --quiet "$2^{commit}" ||
+		die "--$1 is not a commit: $2"
+}
+
+# Append a landing to the log, keeping its last 200 lines: overtaken walks at
+# most that many.
+log_landing() { # <from> <to>
+	printf '%s %s\n' "$1" "$2" >>"$log"
+	tail -n 200 "$log" >"$log.$$" && mv "$log.$$" "$log"
+}
+
+# Remove a lock judged gone, if it is still that lock. Takers serialize on a
+# guard directory, so one never removes a lock another has just taken; a guard
+# left by a taker that died is cleared after a minute.
+take_over() { # <holder text judged gone>
+	if ! mkdir "$guard" 2>/dev/null; then
+		[ -n "$(find "$guard" -prune -mmin +1 2>/dev/null)" ] && rmdir "$guard" 2>/dev/null
+		return 1
+	fi
+	if [ "$(holder_text)" = "$1" ] && [ "$(judge "$1")" = gone ]; then
+		rm -f "$lock" && say "took over a lock its holder left: $(describe "$1")"
+	fi
+	rmdir "$guard"
+}
+
+# The holder, for the commands that judge the lock; overtaken needs none.
+me_pid=
+me_start=
+me_how=
+if [ "$cmd" != overtaken ]; then
+	_sp=$(session_pid)
+	me_pid=${_sp% *}
+	me_how=${_sp#* }
+	digits "$me_pid" || die "WORK_LANDING_SESSION is not a pid: $me_pid"
+	me_start=$(started "$me_pid")
+	[ -n "$me_start" ] || die "cannot read the start time of process $me_pid"
+fi
+
+case $cmd in
+acquire)
+	wait=50
+	label=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--wait) [ $# -ge 2 ] || die "--wait needs a value"; wait=$2; shift 2 ;;
+		--for) [ $# -ge 2 ] || die "--for needs a value"; label=$2; shift 2 ;;
+		*) die "unknown argument: $1" ;;
+		esac
+	done
+	digits "$wait" || die "--wait takes whole seconds: $wait"
+	label=$(printf '%s' "$label" | tr -d ';\n')
+	[ -w "$gitdir" ] || die "cannot create the lock: $gitdir is not writable"
+	case $me_how in
+	claude) holder="Claude session pid $me_pid" ;;
+	shell) holder="shell pid $me_pid (no Claude session found above this command)" ;;
+	*) holder="pid $me_pid" ;;
+	esac
+	deadline=$(($(date +%s) + wait))
+	while :; do
+		if ln -s "$me_pid;$me_start;$(date +%s);$label" "$lock" 2>/dev/null; then
+			echo "acquired $lock, held by $holder"
+			exit 0
+		fi
+		if h=$(holder_text); then
+			case $(judge "$h") in
+			mine)
+				echo "acquired $lock, already held by $holder"
+				exit 0
+				;;
+			gone) take_over "$h" && continue ;;
+			esac
+		fi
+		if [ "$(date +%s)" -ge "$deadline" ]; then
+			if h=$(holder_text); then
+				say "held by another session: $(describe "$h")"
+			else
+				die "cannot create $lock, and no lock is there"
+			fi
+			echo "busy $lock"
+			exit 1
+		fi
+		sleep 1
+	done
+	;;
+release)
+	[ $# -eq 0 ] || die "release takes no arguments"
+	h=$(holder_text) || { echo "free $lock"; exit 0; }
+	case $(judge "$h") in
+	mine) rm -f "$lock" && echo "released $lock" ;;
+	alive)
+		say "held by another session, which keeps it: $(describe "$h")"
+		exit 1
+		;;
+	gone) echo "not held by this session; its holder is gone: $(describe "$h")" ;;
+	esac
+	;;
+status)
+	[ $# -eq 0 ] || die "status takes no arguments"
+	if h=$(holder_text); then
+		case $(judge "$h") in
+		mine | alive) printf 'held %s\n' "$(describe "$h")" ;;
+		gone) printf 'stale %s\n' "$(describe "$h")" ;;
+		esac
+	else
+		echo free
+	fi
+	echo "lock: $lock"
+	;;
+land)
+	branch=
+	default=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--branch) [ $# -ge 2 ] || die "--branch needs a value"; branch=$2; shift 2 ;;
+		--default) [ $# -ge 2 ] || die "--default needs a value"; default=$2; shift 2 ;;
+		*) die "unknown argument: $1" ;;
+		esac
+	done
+	[ -n "$branch" ] && [ -n "$default" ] || die "land needs --branch and --default"
+	git check-ref-format --branch "$default" >/dev/null 2>&1 ||
+		die "not a branch name: $default"
+	need_lock
+	[ "$(git branch --show-current)" = "$default" ] ||
+		die "the main checkout is not on $default"
+	from=$(git rev-parse --verify --quiet "refs/heads/$default^{commit}") ||
+		die "no branch $default"
+	tip=$(git rev-parse --verify --quiet "refs/heads/$branch^{commit}") ||
+		die "no branch $branch"
+	if ! git merge --ff-only "$tip"; then
+		echo "result: refused"
+		exit 10
+	fi
+	if git push origin "refs/heads/$default:refs/heads/$default"; then
+		log_landing "$from" "$tip"
+		echo "result: landed"
+		exit 0
+	fi
+	if ! git reset --keep "$from"; then
+		say "the push failed and $default could not be reset to $from: it is ahead of origin"
+		echo "result: failure"
+		exit 1
+	fi
+	if ! git fetch origin; then
+		say "the push failed and the fetch to check it failed: check whether $tip is on origin/$default before re-running anything"
+		echo "result: unknown"
+		exit 12
+	fi
+	if git merge-base --is-ancestor "$tip" "refs/remotes/origin/$default"; then
+		log_landing "$from" "$tip"
+		say "the push reported failure but landed; $default stays at $from, behind origin/$default"
+		echo "result: landed"
+		exit 0
+	fi
+	if ! git merge-base --is-ancestor "refs/remotes/origin/$default" "$tip"; then
+		say "origin/$default moved and is not in $branch"
+		echo "result: retry"
+		exit 11
+	fi
+	echo "result: refused"
+	exit 10
+	;;
+record | overtaken)
+	from=
+	to=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--from) [ $# -ge 2 ] || die "--from needs a value"; from=$2; shift 2 ;;
+		--to) [ $# -ge 2 ] || die "--to needs a value"; to=$2; shift 2 ;;
+		*) die "unknown argument: $1" ;;
+		esac
+	done
+	from=$(need_commit from "$from") || exit 2
+	to=$(need_commit to "$to") || exit 2
+	if [ "$cmd" = record ]; then
+		need_lock
+		log_landing "$from" "$to"
+		exit 0
+	fi
+	# Walk back from <to> through the landings that produced each commit.
+	cur=$to
+	steps=0
+	while [ "$cur" != "$from" ]; do
+		[ -f "$log" ] || exit 1
+		steps=$((steps + 1))
+		[ "$steps" -le 200 ] || exit 1
+		prev=$(awk -v t="$cur" '$2 == t { f = $1 } END { print f }' "$log")
+		[ -n "$prev" ] || exit 1
+		cur=$prev
+	done
+	exit 0
+	;;
+esac
