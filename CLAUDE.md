@@ -4,7 +4,7 @@ The `tobiassjosten` Claude Code plugin marketplace. [README.md](README.md) cover
 
 ## Conventions
 
-- **Layout.** One directory per plugin under `plugins/`, listed in `.claude-plugin/marketplace.json`; the entry's `name`, the manifest's `name` and the directory name agree, and no `SKILL.md` sets `name` (`scripts/check-names.py`). A plugin's name is its namespace and never changes.
+- **Layout.** One directory per plugin under `plugins/`, listed in `.claude-plugin/marketplace.json`; the entry's `name`, the manifest's `name` and the directory name agree, and no `SKILL.md` sets `name`, while every one sets a `description` that, with any `when_to_use`, fits the 1,536 characters Claude Code's skill listing keeps (`scripts/check-names.py`). A plugin's name is its namespace and never changes.
 - **Versioning.** `version` in `plugin.json` is a sequential integer string, bumped once per branch that changes the plugin under `plugins/`. Never in a marketplace entry.
 - **Stdlib only.** Plugin code is Python 3.9+ with the standard library, or POSIX sh — a plugin cannot install dependencies. Hooks are fast and fail open, except where a silent failure would read as an answer (an unreadable board must never look like an empty one).
 - **Across plugins.** A plugin reaches another only through that plugin's skills and `bin/` commands, never by path into its files. Where it uses an optional plugin, it detects the absence and degrades rather than assuming it.
@@ -14,7 +14,7 @@ The `tobiassjosten` Claude Code plugin marketplace. [README.md](README.md) cover
 
 ## Verification
 
-`make check` must pass: `claude plugin validate` for the marketplace and each plugin, `check-names.py`, and each plugin's `unittest` suite and `tests/*.test.sh` shell suites. The README notices `claude plugin validate` prints concern submission to Anthropic's plugin directory only.
+`make check` must pass: `claude plugin validate` for the marketplace and each plugin, `check-names.py` and its tests in `scripts/tests/`, and each plugin's `unittest` suite and `tests/*.test.sh` shell suites. The README notices `claude plugin validate` prints concern submission to Anthropic's plugin directory only.
 
 ## Live systems
 

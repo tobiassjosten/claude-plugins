@@ -75,7 +75,7 @@ This repository enables the published `work` for its own sessions, in `.claude/s
 Before every change:
 
 ```sh
-make check    # claude plugin validate, the naming checks, every plugin's test suites
+make check    # claude plugin validate, the naming checks and their tests, every plugin's test suites
 ```
 
 The suites are stdlib `unittest` and POSIX `sh` scripts (`tests/*.test.sh`) against throwaway git repositories; they never touch a live tracker. API-backed backends are tested against recorded or hand-written fixtures.
@@ -84,7 +84,7 @@ The suites are stdlib `unittest` and POSIX `sh` scripts (`tests/*.test.sh`) agai
 
 - Each plugin's `version` in its `.claude-plugin/plugin.json` is a sequential integer string. Bump it once per branch that changes the plugin, and only if the branch's version is not already above `main`'s. Changes outside `plugins/` and README-only changes need no bump. Never set `version` in a marketplace entry.
 - Installs pick up a change when the version string changes: with `autoUpdate` on, at the next start; otherwise on `/plugin marketplace update`. A pinned version means pushed commits alone do not roll out.
-- `scripts/check-names.py` keeps the marketplace entry, the manifest name and the directory name in step, and the version rules above.
+- `scripts/check-names.py` keeps the marketplace entry, the manifest name and the directory name in step, and the version rules above. It also fails a skill with no `description`, or whose `description` and `when_to_use` together exceed the 1,536 characters Claude Code's skill listing keeps (below).
 
 ## Platform facts this relies on
 
@@ -109,6 +109,10 @@ Checked on 2026-12-03, the same way, while the review commands were a plugin of 
 - A plugin's **`bin/` is on PATH inside a subagent** too, not only the main session.
 - A skill with **`user-invocable: false`** is still loaded through the Skill tool by its scoped name (`review:fanout`).
 - Skill **arguments count from zero**: the first is `$0`, `$1` the second (the docs say so; `/review:pr` passed an empty `$1` until it used `$0`). A failing `` !`…` `` command stops the skill with the command's error.
+
+Checked on 2026-12-17, from the docs (code.claude.com/docs/en/skills) rather than a run:
+
+- The **skill listing cuts each skill's `description` and `when_to_use`**, combined, at 1,536 characters; nothing refuses a longer one. The settings reference names `skillListingMaxDescChars` (default `1536`) as the setting that changes the cap — read through a summary of that page, not verbatim. A skill with `disable-model-invocation: true` has no description in Claude's context at all; `check-names.py` holds it to the cap anyway, since the flag can be dropped.
 
 Still to check: how a user-level local-path marketplace and a project-level GitHub one under the same name `tobiassjosten` interact.
 
