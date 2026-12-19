@@ -38,7 +38,7 @@ commit() { # <file> <content> <message>
 
 # A bare origin and a main checkout on main with one pushed commit.
 setup() { # <name>
-	git init -q --bare "$tmp/$1.git"
+	git init -q --bare --initial-branch=main "$tmp/$1.git"
 	git clone -q "$tmp/$1.git" "$tmp/$1" 2>/dev/null
 	cd "$tmp/$1" || exit 1
 	git config user.email test@example.com

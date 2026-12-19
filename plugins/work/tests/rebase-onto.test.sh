@@ -37,7 +37,7 @@ commit() { # <file> <content> <message>
 # two touch the same line of seq.md when $1 is "conflict", different files
 # otherwise.
 setup() { # <name> <clean|conflict>
-	git init -q --bare "$tmp/$1.git"
+	git init -q --bare --initial-branch=main "$tmp/$1.git"
 	git clone -q "$tmp/$1.git" "$tmp/$1" 2>/dev/null
 	cd "$tmp/$1" || exit 1
 	git config user.email test@example.com
