@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""project-view — one project's work and the command that moves each item on.
+See lib/workitem/view.py."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+from workitem.view import main  # noqa: E402
+
+sys.exit(main())

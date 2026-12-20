@@ -16,7 +16,7 @@ def _project_key(project):
     return (project.priority is None, project.priority or 0, project.order)
 
 
-def _item_key(item):
+def item_key(item):
     return (item.created is None, item.created or "", item.order)
 
 
@@ -36,7 +36,7 @@ def build(projects, items, claimed, only_project=None):
     ready, waiting = [], []
     for project in now:
         members = [i for i in items if i.project in (project.id, project.name)]
-        todo = sorted((i for i in members if i.state == "todo"), key=_item_key)
+        todo = sorted((i for i in members if i.state == "todo"), key=item_key)
         picks, held = [], []
         for item in todo:
             blockers = item.blocked_by

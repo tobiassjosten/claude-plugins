@@ -145,7 +145,7 @@ def _stdin():
     return sys.stdin.read()
 
 
-def _load(tree):
+def load_binding(tree):
     try:
         return configmod.load(tree)
     except FileNotFoundError:
@@ -169,10 +169,10 @@ def run(args):
                 raise Usage("invalid: " + "; ".join(errors))
             return {"valid": True, "path": configmod.PATH}
         if args.action == "setup":
-            return {"recorded": _load(tree).setup, "current": configmod.SETUP}
-        return _load(tree).to_dict()
+            return {"recorded": load_binding(tree).setup, "current": configmod.SETUP}
+        return load_binding(tree).to_dict()
 
-    cfg = _load(tree)
+    cfg = load_binding(tree)
     backend = for_config(cfg)
     v = args.verb
 

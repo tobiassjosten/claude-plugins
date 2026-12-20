@@ -2,7 +2,8 @@
 # Locate, append to and delete the review directory, its ledger and its round records.
 # Shared by /work:review, /work:polish, /work:ship, /work:forge, /work:mill, /work:commit
 # and the review orchestration in the fanout skill, so every write to that directory
-# goes through one plain command.
+# goes through one plain command. project-view reads the ledger and round records
+# through `ledger` and `rounds`, for how each tree's last review ended.
 #
 # Usage:
 #   review-state dir            print the review directory, if it exists

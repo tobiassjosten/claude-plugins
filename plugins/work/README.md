@@ -23,6 +23,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:forge [id \| project \| text]` | Pick, plan and implement an item through `/work:next`, harden it with `/work:polish`, and hand it to review, uncommitted. Given a project, forge its ready items in parallel, one tree each, behind one plan gate, and close the project once its done-when holds. |
 | `/work:mill <id> …` | Run each item in turn from plan to pushed commit — `/work:next`, verification to green, `/work:ship now` — with no review. For items whose plan is the review. |
 | `/work:adhoc <what>` | Put this tree in ad hoc mode (below). |
+| `/work:project [project]` | Show a project's work — ship next, in progress, waiting on you, upcoming, backlog, and stale task markers — each item with its tree, how its last review ended where it is in flight, and the command that moves it on where one does. Read-only. |
 | `/work:review` | Review everything not yet published, then fix the findings you pick, by class, and check the fixes. |
 | `/work:polish [N [M]] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review. |
 | `/work:review-pr <ref>` | Review a GitHub pull request — `123`, `repo#123`, `owner/repo#123` or a URL — and optionally post the findings to it as a comment review (never an approval). |
@@ -104,12 +105,13 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 ## Other commands on PATH
 
 - `task-marker` — the per-tree binding to one work item, at `$(git rev-parse --absolute-git-dir)/task.txt`: `set`, `rebind`, `get`, `check`, `clear`, `list`, `trees`.
-- `review-diff` — prepares a diff for review (`--tree` prints the working tree's snapshot hash, `--target` the publish target, `--transient` history a push would carry unread).
+- `review-diff` — prepares a diff for review (`--tree` prints the working tree's snapshot hash, `--target` the publish target, `--from` the base auto mode reviews from, `--transient` history a push would carry unread).
 - `review-state` — reads and writes the review directory, its ledger and its round records.
 - `push-runs` — finds the GitHub workflow runs a push started, and watches one.
 - `landing` — the landing lock that lets several `/work:ship` sessions land from their own trees one at a time through the one main checkout, held by the Claude session process (pid and start time) and taken over once that session is gone; it also runs the generic route's fast-forward and push, restoring a failed push to the recorded commit rather than `ORIG_HEAD`, and logs what landed so an overtaken ship's rebase does not spend its budget.
 - `rebase-onto` — rebases onto an `origin/` ref with rerere off and diff3 conflict markers, taking no other option: the one rebase `/work:ship` is allowed to start.
 - `undeclared-ignored` — lists the gitignored entries removing a tree would delete that nothing declares disposable: what `/work:ship` asks about before it removes a tree.
+- `project-view` — one project's items by section, from the board, the task markers and the review records, with the command that moves each on where one does: what `/work:project` shows (`--format json` for callers). With no project named it takes, in a linked worktree, the project of the item the tree is bound to; otherwise the one project this repository's trees hold, else the one project that is now. It exits 2 with `choices` when several could be meant, and without them when none can.
 - `work-status` — the work segment for a status line (below).
 
 `-h` prints each one's usage.
