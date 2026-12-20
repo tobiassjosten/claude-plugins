@@ -19,8 +19,13 @@ from .errors import MarkerUnreadable
 
 
 def parse(text):
+    """The `KEY: value` fields of a marker's text. Lines split on \n alone, as
+    task-marker's sed reads them: str.splitlines() also breaks on \v, \f,
+    \x1c-\x1e, \x85, U+2028 and U+2029, which would let a tracker title
+    holding one read back as fields of its own."""
     fields = {}
-    for line in text.splitlines():
+    for line in text.split("\n"):
+        line = line[:-1] if line.endswith("\r") else line
         key, sep, value = line.partition(":")
         if sep and key.strip():
             fields[key.strip().upper()] = value.strip()
@@ -69,6 +74,9 @@ def all_trees(tree):
         fields = _read(path)
         if fields.get("ID"):
             entry = dict(fields, GIT_DIR=os.path.dirname(path))
+            # Only git names a tree: a MAIN_TREE written into a linked
+            # tree's file is dropped, as GIT_DIR is overridden.
+            entry.pop(MAIN_TREE, None)
             if entry["GIT_DIR"] == common:
                 entry[MAIN_TREE] = gitutil.main_tree(tree)
             out.append(entry)

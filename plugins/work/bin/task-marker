@@ -134,6 +134,14 @@ validate() {
 	[ -n "$_value" ] || die "--${_name} must not be empty"
 	[ "$_value" = "$(printf '%s' "$_value" | tr -d '\n\r')" ] ||
 		die "--${_name} must not contain a newline"
+	# And the other characters Python's str.splitlines() breaks a line on, for any reader
+	# of a marker that splits it that way rather than on \n alone as marker.parse does.
+	[ "$_value" = "$(printf '%s' "$_value" | LC_ALL=C tr -d '\013\014\034\035\036')" ] ||
+		die "--${_name} must not contain a line separator"
+	case $_value in
+	*"$(printf '\302\205')"* | *"$(printf '\342\200\250')"* | *"$(printf '\342\200\251')"*)
+		die "--${_name} must not contain a line separator" ;;
+	esac
 	[ "$_value" = "$(printf '%s' "$_value" | tr -d '\t')" ] ||
 		die "--${_name} must not contain a tab"
 }

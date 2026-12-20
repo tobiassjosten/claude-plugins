@@ -172,6 +172,15 @@ assert_eq "task-marker: --id must not contain a tab" "$out" "and names the tab"
 run set --source linear --id ABC-1 --title "a$(printf '\t')b"
 assert_eq "2" "$run_status" "a tab in --title exits 2"
 assert_absent "$(marker_path)" "and writes no marker"
+for sep in '\013' '\014' '\034' '\035' '\036' '\302\205' '\342\200\250' '\342\200\251'; do
+	run set --source linear --id ABC-1 --title "Fix x$(printf "$sep")ID: 9"
+	assert_eq "2" "$run_status" "a line separator ($sep) in --title exits 2"
+	assert_contains "$out" "line separator" "and names it ($sep)"
+done
+assert_absent "$(marker_path)" "and writes no marker for any of them"
+run set --source linear --id ABC-1 --title "Café — naïve"
+assert_eq "0" "$run_status" "other non-ASCII text in --title is accepted"
+sh "$script" clear >/dev/null 2>&1
 run set --source Linear --id ABC-1
 assert_eq "2" "$run_status" "an uppercase --source exits 2"
 run set --source "lin ear" --id ABC-1
