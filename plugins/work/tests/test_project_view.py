@@ -101,6 +101,7 @@ class ParseTest(unittest.TestCase):
             self.assertEqual(view.parse_ledger(ledger), [], repr(sep))
             text = rounds(1).rstrip("\n") + sep + rounds(5)
             self.assertEqual(len(view.parse_rounds(text, "aa")), 1, repr(sep))
+        self.assertEqual(view._lines("a\rb\r\nc\n"), ["a\rb", "c", ""])
 
     def test_review_state_outside_a_work_tree_is_an_error_not_clean(self):
         with tempfile.TemporaryDirectory() as empty, hermetic():
@@ -156,10 +157,18 @@ class ReviewStateTest(unittest.TestCase):
                                check=True, env=support.env(REVIEW_ROUNDS_LOG=os.path.join(repo.root, "log")))
             with hermetic():
                 result = view.review_state(main)
+            # A lone \r is no line break to review-state's grep, so a record
+            # after one inside free text is not read either.
+            ledger = support.git(main, "rev-parse", "--absolute-git-dir") + "/review/ledger.md"
+            with open(ledger, "a", encoding="utf-8", newline="") as f:
+                f.write(f"- settled: base={merge_base} x\r- converged: tree=other from={merge_base} — y.\n")
+            with hermetic():
+                planted = view.review_state(main)
         finally:
             repo.cleanup()
         self.assertEqual(result["base"], merge_base)
         self.assertEqual(result["converged"], [(snapshot, merge_base)])
+        self.assertEqual(planted["converged"], [(snapshot, merge_base)])
         self.assertEqual(view.open_defects(result["rounds"]), 1)
         self.assertEqual(view._review(result), ("converged", 0))
 

@@ -105,9 +105,10 @@ def _fields(line):
 
 
 def _lines(text):
-    """`text`'s lines split on \n alone, as review-state's grep validates them:
-    str.splitlines() also breaks on U+2028 and the like, which would read a
-    line of free text as a record of its own."""
+    """`text`'s lines split on \n alone, as review-state's grep validates them,
+    a CRLF ending read as LF: str.splitlines() also breaks on a lone \r, U+2028
+    and the like, which would read a line of free text as a record of its own.
+    So the records are read with newline="", which leaves a lone \r in place."""
     return [line[:-1] if line.endswith("\r") else line for line in (text or "").split("\n")]
 
 
@@ -170,7 +171,8 @@ def review_state(tree):
             return ""
         if code != 0:
             raise OSError(err or f"review-state {command} exited {code}")
-        with open(path, encoding="utf-8") as f:
+        # newline="": the text as written, for _lines to split as grep does.
+        with open(path, encoding="utf-8", newline="") as f:
             return f.read()
 
     def must(*args):
