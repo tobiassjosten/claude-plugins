@@ -184,6 +184,15 @@ git commit -qam more
 run
 assert_contains "$out" "MODE: branch (main...HEAD)" "reports branch mode against main"
 assert_contains "$out" "base.md" "diffs the branch's commit"
+run_split --from
+assert_eq "0" "$run_status" "--from exits 0 where auto mode has something to review"
+assert_eq "$(meta FROM "$out")" "$out_stdout" "and prints the FROM auto mode reviews from"
+runs=$(ls -1d "$(git rev-parse --absolute-git-dir)"/review/*/ | wc -l | tr -d ' ')
+assert_eq "1" "$runs" "preparing no run directory of its own"
+echo dirty >>base.md
+run_split --from
+assert_eq "$(git rev-parse 'HEAD^{tree}')" "$out_stdout" "uncommitted work reads from HEAD's tree"
+git checkout -q -- base.md
 
 # --- none: clean tree on the main branch --------------------------------------------
 case_name="none mode (clean on main)"
@@ -192,6 +201,9 @@ run
 assert_contains "$out" "MODE: none — clean working tree on the main branch main" "reports none on a clean main, naming it"
 assert_eq "0" "$run_status" "MODE: none is a normal outcome, not an error"
 assert_no_run_dir "creates no run directory"
+run_split --from
+assert_eq "1" "$run_status" "--from exits 1 where auto mode finds nothing to review"
+assert_eq "" "$out_stdout" "printing no FROM"
 
 # --- none: a --since base identical to the working tree -----------------------------
 case_name="none mode (empty delta)"
