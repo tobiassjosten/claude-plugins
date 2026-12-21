@@ -1,6 +1,7 @@
 """workitem.marker: reading the task markers task-marker writes."""
 
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -17,6 +18,16 @@ class ParseTest(unittest.TestCase):
 
     def test_a_carriage_return_ending_a_line_is_dropped(self):
         self.assertEqual(marker.parse("ID: 1\r\nTITLE: T\r\n"), {"ID": "1", "TITLE": "T"})
+
+
+class ReadTest(unittest.TestCase):
+    def test_a_lone_carriage_return_is_no_line_break(self):
+        with tempfile.TemporaryDirectory() as git_dir:
+            with open(os.path.join(git_dir, "task.txt"), "w", encoding="utf-8", newline="") as f:
+                f.write("ID: 1\nTITLE: Fix x\rID: 9\r\n")
+            fields = marker.in_git_dir(git_dir)
+        self.assertEqual(fields["ID"], "1")
+        self.assertEqual(fields["TITLE"], "Fix x\rID: 9")
 
 
 class AllTreesTest(unittest.TestCase):

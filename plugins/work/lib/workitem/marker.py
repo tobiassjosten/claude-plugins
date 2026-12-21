@@ -19,7 +19,7 @@ from .errors import MarkerUnreadable
 
 
 def parse(text):
-    """The `KEY: value` fields of a marker's text. Lines split on \n alone, as
+    r"""The `KEY: value` fields of a marker's text. Lines split on \n alone, as
     task-marker's sed reads them: str.splitlines() also breaks on \v, \f,
     \x1c-\x1e, \x85, U+2028 and U+2029, which would let a tracker title
     holding one read back as fields of its own."""
@@ -37,7 +37,8 @@ def _read(path):
     is there but cannot be read raises, because reading it as no claim would
     offer its item to another tree."""
     try:
-        with open(path, encoding="utf-8") as f:
+        # newline="": the text as written, for parse to split as sed does.
+        with open(path, encoding="utf-8", newline="") as f:
             return parse(f.read())
     except FileNotFoundError:
         return {}
