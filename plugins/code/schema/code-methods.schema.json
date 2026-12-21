@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tobiassjosten/claude-plugins/main/plugins/code/schema/code-methods.schema.json",
+  "title": "code methods",
+  "description": "The coding methods a repository adopts, for the code plugin: .claude/code-methods.json, committed. `code-methods validate` checks the file, including that every name is a method the plugin has.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "methods"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "methods": {
+      "description": "Method and variant names, in order; a variant (`<method>-<qualifier>`) brings its base with it.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+    }
+  }
+}

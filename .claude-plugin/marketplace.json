@@ -13,6 +13,11 @@
       "name": "docs",
       "source": "./plugins/docs",
       "description": "How a project documents itself — small single-topic pages under docs/, listed in precise indexes, with thin CLAUDE.md files that link into them — carried as one standard the project points at rather than copies"
+    },
+    {
+      "name": "code",
+      "source": "./plugins/code",
+      "description": "How a project's code is designed and written — methods such as ddd, hexagonal, solid and tdd, which a repository declares in .claude/code-methods.json"
     }
   ]
 }

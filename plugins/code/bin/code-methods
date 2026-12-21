@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""code-methods — the code plugin's CLI. See lib/codemethods/cli.py."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+
+from codemethods.cli import main  # noqa: E402
+
+sys.exit(main())
