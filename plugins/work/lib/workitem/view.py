@@ -564,9 +564,20 @@ def _resolve(backend, tree, arg, markers):
     raise Usage("no tree here holds a project's item, and no project is now: name one")
 
 
-def gather(tree, backend, arg=None, today=None):
-    markers = _markers(tree)
-    project = _resolve(backend, tree, arg, markers)
+def gather(tree, backend, arg=None, today=None, item_id=None):
+    """The view of the project named by `arg`, inferred without one, or, with
+    `item_id`, of that item's project: None when the item is in no project, so
+    a finishing skill shows nothing for work outside one. A resolved item still
+    gets its project's view: /work:ship reads it after the move to done."""
+    if item_id is not None:
+        found = backend.get_item(item_id)
+        if not found.project:
+            return None
+        project = backend.get_project(found.project)
+        markers = _markers(tree)
+    else:
+        markers = _markers(tree)
+        project = _resolve(backend, tree, arg, markers)
     open_items = backend.list_items(states=list(OPEN), project=project.id)
     done_items = backend.list_items(states=["done", "canceled"], project=project.id)
     ids = {i.id.lower() for i in open_items}
@@ -596,6 +607,9 @@ def parser():
                     "backlog and stale markers — with the command that moves each item on where "
                     "one does.")
     p.add_argument("project", nargs="?", help="a project id or name; inferred when left out")
+    p.add_argument("--item", metavar="ID",
+                   help="show the project of this item instead; for an item in no project, no output "
+                        "(with --format json, {\"project\": null})")
     p.add_argument("--format", choices=("text", "json"), default="text",
                    help="text: Markdown for people (the default); json: for callers")
     return p
@@ -605,11 +619,19 @@ def main(argv=None):
     args = parser().parse_args(argv)
     tree = gitutil.tree_of(os.getcwd())
     try:
-        view = gather(tree, for_config(load_binding(tree)), args.project)
+        if args.item is not None and args.project:
+            raise Usage("name a project or an item (--item), not both")
+        if args.item is not None and not args.item.strip():
+            raise Usage("--item needs an item id")
+        view = gather(tree, for_config(load_binding(tree)), args.project, item_id=args.item)
     except WorkItemError as e:
         print(json.dumps(e.to_dict(), ensure_ascii=False))
         print(f"project-view: {e.message}", file=sys.stderr)
         return e.code
+    if view is None:
+        if args.format == "json":
+            print(json.dumps({"project": None}))
+        return 0
     if args.format == "json":
         print(json.dumps(view, indent=2, ensure_ascii=False))
     else:

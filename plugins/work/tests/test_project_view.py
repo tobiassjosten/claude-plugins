@@ -544,12 +544,15 @@ class BuildTest(unittest.TestCase):
 
 
 class FailingBackend:
-    """Resolves the project, then fails to list its items."""
+    """Resolves the project, then fails to list its items or read one."""
 
     def get_project(self, ref):
         return PROJECT
 
     def list_items(self, **kw):
+        raise errors.BackendError("the tracker answered 502")
+
+    def get_item(self, item_id):
         raise errors.BackendError("the tracker answered 502")
 
 
@@ -622,6 +625,14 @@ class GatherTest(unittest.TestCase):
         finally:
             repo.cleanup()
         self.assertEqual(section(result, "upcoming")[0]["blocked_by"], [{"id": "other/repo#7"}])
+
+    def test_a_board_read_that_fails_for_an_item_raises(self):
+        repo = support.Repo()
+        try:
+            with self.assertRaises(errors.BackendError), hermetic():
+                view.gather(repo.main, FailingBackend(), item_id="a")
+        finally:
+            repo.cleanup()
 
     def test_a_board_read_that_fails_raises_rather_than_showing_an_empty_project(self):
         repo = support.Repo()
@@ -776,6 +787,49 @@ class ProjectViewTest(unittest.TestCase):
         code, out, _ = run(self.repo.main, "no-such-project")
         self.assertEqual(code, errors.NOT_FOUND)
         self.assertEqual(json.loads(out)["error"], "not_found")
+
+    def test_an_item_shows_its_projects_view_from_either_tree(self):
+        # The worktree is bound to an item of Views: --item still wins.
+        self.repo.mark(self.repo.worktree, self.a, source="files")
+        for tree in (self.repo.main, self.repo.worktree):
+            code, out, err = run(tree, "--item", self.c, "--format", "json")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["project"]["name"], "Other")
+        code, out, err = run(self.repo.main, "--item", self.b)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Views", out.splitlines()[0])
+        self.assertIn("### Ship next", out)
+
+    def test_an_item_in_no_project_shows_nothing(self):
+        loose = self.create("Loose", None, "backlog")
+        code, out, err = run(self.repo.main, "--item", loose)
+        self.assertEqual((code, out), (0, ""), err)
+        code, out, err = run(self.repo.main, "--item", loose, "--format", "json")
+        self.assertEqual((code, json.loads(out)), (0, {"project": None}), err)
+
+    def test_a_done_item_still_shows_its_project_counted_done(self):
+        self.assertEqual(cli(self.repo.main, "move", self.a, "done")[0], 0)
+        code, out, err = run(self.repo.main, "--item", self.a, "--format", "json")
+        self.assertEqual(code, 0, err)
+        result = json.loads(out)
+        self.assertEqual((result["project"]["name"], result["done"], result["total"]), ("Views", 1, 2))
+        self.assertEqual(ids(result, "upcoming"), [self.b])
+
+    def test_an_unknown_item_is_not_found(self):
+        code, out, _ = run(self.repo.main, "--item", "no-such-item")
+        self.assertEqual(code, errors.NOT_FOUND)
+        self.assertEqual(json.loads(out)["error"], "not_found")
+
+    def test_an_item_and_a_project_together_are_a_usage_error(self):
+        code, out, _ = run(self.repo.main, "views", "--item", self.a)
+        self.assertEqual(code, errors.USAGE)
+        self.assertIn("--item", json.loads(out)["message"])
+
+    def test_an_empty_item_is_a_usage_error_never_an_inferred_project(self):
+        for args in (("--item", ""), ("--item", " "), ("views", "--item", "")):
+            code, out, _ = run(self.repo.main, *args)
+            self.assertEqual(code, errors.USAGE, args)
+            self.assertNotIn("sections", json.loads(out))
 
     def test_no_binding_points_at_migrate(self):
         os.remove(os.path.join(self.repo.main, ".claude", "work-item-source.json"))
