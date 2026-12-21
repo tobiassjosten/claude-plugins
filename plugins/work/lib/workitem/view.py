@@ -105,10 +105,11 @@ def _fields(line):
 
 
 def _lines(text):
-    """`text`'s lines split on \n alone, as review-state's grep validates them,
-    a CRLF ending read as LF: str.splitlines() also breaks on a lone \r, U+2028
-    and the like, which would read a line of free text as a record of its own.
-    So the records are read with newline="", which leaves a lone \r in place."""
+    r"""`text`'s lines split on \n alone, as review-state's grep validates them:
+    str.splitlines() also breaks on a lone \r, U+2028 and the like, which would
+    read a line of free text as a record of its own. So the records are read
+    with newline="", which leaves a lone \r in place. A CRLF ending is read as
+    LF too, a leniency of this reader's own: review-state refuses any \r."""
     return [line[:-1] if line.endswith("\r") else line for line in (text or "").split("\n")]
 
 
