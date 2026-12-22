@@ -6,7 +6,7 @@ A repository declares its methods in a committed file, for the plugin's hooks to
 
 **The scope test** for anything added to this plugin: does it change how the code is designed or written? Tooling, release and workflow belong elsewhere.
 
-The hooks that inject the methods and `/code:adopt`, which writes the declaration, are still to come; today the plugin holds the methods, the declaration, its schema and the `code-methods` command.
+`/code:adopt`, which writes the declaration, is still to come; today the plugin holds the methods, the declaration, its schema, the hooks that inject what it declares and the `code-methods` command.
 
 ## Enabling it
 
@@ -50,6 +50,19 @@ base: ddd
 
 A declared variant brings its base with it, ahead of it, and each file comes once, however many declared variants share a base: `["ddd-go", "ddd-cqrs"]` resolves to `ddd`, `ddd-go`, `ddd-cqrs`. A variant whose base file is missing, or whose name does not start with `<base>-`, is a fault `code-methods validate` names.
 
+## The hooks
+
+Both read the declaration from the repository Claude Code runs in — the hook input's `cwd`, else `CLAUDE_PROJECT_DIR`, raised to its git top level, the order `work`'s hooks use — and print nothing where there is none.
+
+- **SessionStart** (startup, resume, clear and compact) injects each declared method through `additionalContext`, as resolved above: each base before its variants, every file once, without its frontmatter, under a short header. A declaration with problems — an unknown method, a schema violation, a file that is not JSON — is reported in **one line**, `code: …`, with what `code-methods validate` would name, asking Claude to tell the user; the methods it names validly are still injected. A plugin whose own methods directory is missing or cannot be read gets a line of its own, since the fault is the install's, and no methods are injected.
+- **SubagentStart** injects the same methods into every subagent, since what SessionStart injected does not reach one. The problem line is left to session start.
+
+**The cap.** Claude Code caps each hook's `additionalContext` at 10,000 characters ([platform facts](../../README.md#platform-facts-this-relies-on)), and this plugin's output — header, problem line and overflow line included — counts on its own, apart from `work`'s. Over it, whole methods go in, in resolved order, up to the cap; at the first that does not fit, it and every later one are left out, so a variant never arrives without its base, and one line names them with their paths for Claude to read, or, where the paths do not fit, with the directory that holds them; where not even the names fit, the line is cut after the directory. A method whose file cannot be read is left out the same way, with every method after it. A method is never cut. The problem line takes at most 1,000 characters, cutting its list of problems rather than its pointer to `code-methods validate`. Length is counted in UTF-16 code units, as Claude Code counts it.
+
+Both hooks **fail open**: an exception, wherever it arises, ends the hook with exit 0 and no output, and the session or subagent starts without the methods.
+
+The logic is `lib/codemethods/inject.py`; `hooks/session_start.py` and `hooks/subagent_start.py` only call it.
+
 ## Commands on PATH
 
 - `code-methods list` — every method and variant the plugin holds, as JSON: each with its `base` (`null` for a method that is no variant) and its `fault` (`null` unless the file cannot be used: a bad name, an unreadable file, bad frontmatter).
@@ -60,7 +73,7 @@ Both read the plugin's own `methods/`, or the directory `--methods-dir DIR` name
 ## Development
 
 ```sh
-(cd plugins/code/tests && python3 -m unittest discover)   # code-methods and variant resolution against fixtures/, and the plugin's own methods
+(cd plugins/code/tests && python3 -m unittest discover)   # code-methods, variant resolution and the hooks against fixtures/, and the plugin's own methods
 ```
 
-`make check` at the root runs it with the rest. The resolution of methods into injection order is `lib/codemethods/methods.py`, which the hooks will share with the command.
+`make check` at the root runs it with the rest. The resolution of methods into injection order is `lib/codemethods/methods.py`, which the hooks share with the command.

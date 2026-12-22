@@ -3,7 +3,7 @@
 A method is `methods/<name>.md`. A variant is a method whose frontmatter names
 another as its `base` (`base: ddd`); it is named `<base>-<qualifier>` and holds
 only the difference, so injecting it means injecting its base first. The CLI
-uses this module, and the hooks will too.
+and the hooks use this module.
 """
 
 import os

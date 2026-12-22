@@ -18,10 +18,10 @@ directory.
 import argparse
 import json
 import os
-import subprocess
+import stat
 import sys
 
-from . import declaration
+from . import declaration, repo
 from . import methods as methodsmod
 
 
@@ -45,23 +45,19 @@ def parser():
     return p
 
 
-def _root(cwd):
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], cwd=cwd,
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
-        return out or cwd
-    except (OSError, subprocess.CalledProcessError):
-        return cwd
-
-
 def _catalog(override):
-    # A directory named on the command line must exist: read as empty, it
-    # would make validate blame every declared name instead of the path.
-    if override is not None and not os.path.isdir(override):
-        raise Usage(f"no methods directory at {override}")
+    # The methods directory, named or the plugin's own, must exist: read as
+    # empty, it would make validate blame every declared name instead of the
+    # path.
     directory = override or methodsmod.DEFAULT_DIR
+    try:
+        info = os.stat(directory)
+    except (FileNotFoundError, NotADirectoryError):
+        raise Usage(f"no methods directory at {directory}")
+    except OSError as e:
+        raise Usage(f"cannot read the methods directory {directory}: {e.strerror}")
+    if not stat.S_ISDIR(info.st_mode):
+        raise Usage(f"no methods directory at {directory}")
     try:
         return methodsmod.available(directory)
     except OSError as e:
@@ -73,7 +69,7 @@ def run(args):
     if args.verb == "list":
         return [{"name": m.name, "base": m.base, "fault": m.fault}
                 for m in catalog.values()]
-    root = os.path.abspath(args.root) if args.root else _root(os.getcwd())
+    root = os.path.abspath(args.root) if args.root else repo.toplevel(os.getcwd())
     try:
         data = declaration.read(root)
     except FileNotFoundError:

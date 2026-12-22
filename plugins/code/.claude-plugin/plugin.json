@@ -1,6 +1,6 @@
 {
   "name": "code",
-  "version": "2",
+  "version": "3",
   "description": "How a project's code is designed and written — methods such as ddd, hexagonal and solid, which a repository declares in .claude/code-methods.json",
   "author": {
     "name": "Tobias Sjösten"

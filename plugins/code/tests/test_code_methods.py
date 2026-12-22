@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -18,7 +19,7 @@ ORPHAN = FIXTURES / "orphan"
 
 sys.path.insert(0, str(PLUGIN / "lib"))
 
-from codemethods import declaration, methods  # noqa: E402
+from codemethods import cli, declaration, methods  # noqa: E402
 
 
 def run(*args, cwd=None):
@@ -72,6 +73,28 @@ class ListTest(unittest.TestCase):
             "name": "ddd-go", "base": None,
             "fault": f"bad frontmatter in {path}: unsupported frontmatter line: 'base ddd'",
         }])
+
+    def test_missing_default_methods_directory_is_a_fault(self):
+        # Read as empty, it would blame every declared name instead.
+        missing = "/nonexistent/plugin/methods"
+        with unittest.mock.patch.object(methods, "DEFAULT_DIR", missing):
+            with self.assertRaises(cli.Usage) as raised:
+                cli._catalog(None)
+        self.assertEqual(str(raised.exception), f"no methods directory at {missing}")
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads any directory")
+    def test_an_unreachable_methods_directory_is_not_called_missing(self):
+        parent = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, parent)
+        d = os.path.join(parent, "methods")
+        os.mkdir(d)
+        self.addCleanup(os.rmdir, d)
+        os.chmod(parent, 0)
+        self.addCleanup(os.chmod, parent, 0o700)
+        code, out, _ = run("list", "--methods-dir", d)
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out)["message"],
+                         f"cannot read the methods directory {d}: Permission denied")
 
     def test_missing_methods_directory_is_a_fault(self):
         code, out, err = run("list", "--methods-dir", "/nonexistent/methods")

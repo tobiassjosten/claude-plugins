@@ -55,7 +55,7 @@ def read(root):
 
 def names(data):
     """The declared names that are strings, in order, each once — what the
-    hooks will resolve even when validate() found problems elsewhere."""
+    hooks resolve even when validate() found problems elsewhere."""
     listed = data.get("methods")
     if not isinstance(listed, list):
         return []
