@@ -67,7 +67,7 @@ Resolve the project (`work-item project get <arg>`). Its status decides first (`
 
 - **Dropped** — not worked: report its status and stop.
 - **Done** — not worked. Read its items as P2 does; with no open item left and the session in the main checkout, ask (`AskUserQuestion`) whether its done-when was checked with the user — a tracker that closes a project with its last item skips that check — and run P2's closing run if it was not. Otherwise report its status and what it holds, and stop; from a linked worktree with no open item left, point at `/work:forge <project>` from the main checkout for that check.
-- **Next or later** — work happens only in a now project, so the run asks whether to promote it, but only once something could run: in P2's question, below. Nothing is asked here.
+- **Next or later** — a project's items are worked only while it is now, so the run asks whether to promote it, but only once something could run: in P2's question, below. Nothing is asked here.
 - **Now** — go on.
 
 Then classify its items (P2), which needs no tree and edits nothing, and decide where the run goes:

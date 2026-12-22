@@ -18,7 +18,7 @@ Each rule is marked **fixed** (part of the method; a project that wants it other
 
 **Tunable: the time box** (`method.timebox_days`, default 7). It is the only size measure, so there is no estimate to agree: a project either fits or is sliced. Work too big for one time box becomes several projects, each with its own done-when, ordered by blocked-by between their items.
 
-**Fixed.** A project carries no calendar dates: no start, no target, no deadline. Dates a source already holds are left as they are and read by nothing in the method. An item already in progress or in review always stays in a project.
+**Fixed.** A project carries no calendar dates: no start, no target, no deadline. Dates a source already holds are left as they are and read by nothing in the method.
 
 *Why.* A board grouped by topic, goal and parent at once ended up with overlapping groupings that never moved through their statuses: they described areas rather than what was happening, and could not answer "what is being worked on now, and what comes next". A finite project with a cap on its scope answers both, and makes the size question binary instead of an estimate to argue over. The cap is on scope rather than time because a target date is a guess at duration that reads as a deadline, and implies every project lasts exactly the time box; checking the fit when the scope is decided keeps the bet small without one.
 
@@ -38,11 +38,11 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 **Fixed.** The status is the only roadmap there is: no labels, initiatives, milestones-as-topics or cycles beside it. **Tunable: labels** (`method.labels`, default false) — a project may allow labels for something that is genuinely not grouping (a component an integration needs, say), but never to group work by topic, because a label adds a dimension that can be read from the item's own text and grows into a permanent bucket.
 
-### Every queued or worked item belongs to a project
+### A single item needs no project
 
-**Fixed.** An item that is **todo, in_progress or in_review** belongs to a project. **backlog** is the loose pool projects are shaped from; an item there may have none. An item moves to todo when its project becomes now or next. Old items no project picks up may sit in the backlog or be canceled — a project worth doing brings the work back.
+**Fixed.** An item that is one coherent change (*Slicing*) may be **todo, in_progress or in_review with no project**: a **standalone** item, such as a one-off bug or a short side-track. An effort of several items is still one project (*One project per effort, never a parent item*), so a standalone item never has siblings that share its intent. The gate is the user's approval, at filing (*1. Create*) or when grooming: an item filed standalone and ready goes to todo; one not yet decided waits in **backlog**, the loose pool projects are shaped from, where `/work:groom` places it later. An item in a project moves to todo when its project becomes now or next. Old items nothing picks up may sit in the backlog or be canceled — a project worth doing brings the work back.
 
-*Why.* A project for every item, backlog included, would force shaping of work that may never be picked; the pool keeps that cheap. A queue of items outside any project is where focus leaks.
+*Why.* A project for every item, backlog included, would force shaping of work that may never be picked; the pool keeps that cheap. A project for every queued item forces inventing a bet, with a done-when that only restates the item, for a change that fits in one: a single item is already the smallest bet there is.
 
 ### One project per effort, never a parent item
 
@@ -52,7 +52,9 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 ### Order
 
-**Fixed.** Across projects, order is the **project's priority**. Within a project it is **blocked-by** alone: unblocked items are interchangeable, and the oldest goes first. An item's own priority does not order the queue — with projects ordered, a per-item tier only restates its project's place. `work-item queue` computes the order the same way on every source.
+**Fixed.** **Standalone ready items come first**, oldest first. Then, across projects, order is the **project's priority**. Within a project it is **blocked-by** alone: unblocked items are interchangeable, and the oldest goes first. An item's own priority does not order the queue — with projects ordered, a per-item tier only restates its project's place. `work-item queue` computes the order the same way on every source, holding a standalone item back for a placeholder, a claim or an open blocker exactly as it holds a project's.
+
+*Why standalone items first.* A standalone item is small by construction — one coherent change — and was approved to be queued on its own, so making it wait behind whole projects would only let side-tracks pile up half-remembered. What keeps them from becoming a second roadmap is the user's approval to queue each one and the rule that an effort of several items is a project, not their place in the order.
 
 **Fixed.** Blocked-by goes only where a real dependency exists, so independent items can be worked side by side, one tree each.
 
@@ -78,7 +80,7 @@ Then move it to now and its ready backlog items to todo; one already in progress
 
 ### Working and closing a project
 
-**Fixed.** Work happens only in a **now** project. When the pick sits in a next or later project, that project is promoted first: the user is asked while planning, and the promotion is written on approval, with the plan's bookkeeping. An item with no project is first placed in a now project or a new one. A done or dropped project is not worked.
+**Fixed.** A project's items are worked only while it is **now**; a standalone item is worked as it is. When the pick sits in a next or later project, that project is promoted first: the user is asked while planning, and the promotion is written on approval, with the plan's bookkeeping. A done or dropped project is not worked.
 
 **Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/work:forge <project>`'s closing run, or by `/work:groom` for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
 
@@ -88,7 +90,7 @@ Then move it to now and its ready backlog items to todo; one already in progress
 
 ### Checking the board
 
-`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example an item queued or worked outside a project, a placeholder out of the backlog, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. It also reports what the tracker itself lacks for the binding, such as a state label or a board's status option the binding names; `work-item prepare` creates what the backend can create safely and says how to add the rest. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
+`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example a todo item in a later project, a placeholder out of the backlog, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. It also reports what the tracker itself lacks for the binding, such as a state label or a board's status option the binding names; `work-item prepare` creates what the backend can create safely and says how to add the rest. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
 
 ## The item
 
@@ -143,9 +145,9 @@ The acceptance criteria and the Definition of Done are checklists, ticked one by
 1. it has Context, Acceptance Criteria and Definition of Done, and its criteria are testable;
 2. it is one coherent change (*Slicing*);
 3. it is not a placeholder;
-4. it belongs to a now or next project, and its blockers are recorded;
+4. it belongs to a now or next project, or is standalone (*A single item needs no project*), and its blockers are recorded;
 5. it does not duplicate an open or recently closed item;
-6. its project still fits the time box with it.
+6. its project, if it has one, still fits the time box with it.
 
 A project may add criteria of its own in its documentation (fixtures a surface needs, say); `/work:add`, the intake skill, checks them alongside these.
 
@@ -169,7 +171,7 @@ Within a layer, the write side and the read side are separate seams when their c
 | State | Meaning |
 |---|---|
 | backlog | In the pool; not queued. |
-| todo | Queued: its project is now or next, and it is ready. |
+| todo | Queued: it is ready, and standalone or in a now or next project. |
 | in_progress | Its plan is approved and it is being implemented; claimed by one tree. |
 | in_review | Verified, awaiting the user's review and commit instruction. |
 | done | Approved, committed and on the default branch. |
@@ -177,7 +179,7 @@ Within a layer, the write side and the read side are separate seams when their c
 
 ### 1. Create
 
-Work is discovered by either party, but **only the user approves filing it** — bugs and follow-ups found mid-implementation included. Claude proposes (title, what, why, done-when, any ordering) and files only what is approved — through `/work:add`, or `/work:shape` for a list of ideas. An item is filed ready, into the backlog, or into todo when its project is now or next; a placeholder stays in the backlog; a later stage goes into its predecessor's project, blocked by it.
+Work is discovered by either party, but **only the user approves filing it** — bugs and follow-ups found mid-implementation included. Claude proposes (title, what, why, done-when, any ordering) and files only what is approved — through `/work:add`, or `/work:shape` for a list of ideas. An item is filed ready, into the backlog, or into todo when its project is now or next or it is filed standalone; a placeholder stays in the backlog; a later stage goes into its predecessor's project, blocked by it.
 
 ### 2. Plan — the plan gate
 

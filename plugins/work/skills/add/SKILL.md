@@ -50,7 +50,7 @@ Then its shape on the board:
 
 ### 6. Critique and place
 
-Build a board digest: the open projects (`work-item project list --status now,next,later`, then `project get` for each the drafts could belong to) with status, done-when and items, and the items most related to the drafts (one `work-item list --query <term>` per term, as in § 2, or `--project`). Spawn the `work:scrum-master` agent (`subagent_type: "work:scrum-master"`) in **readiness mode**, passing every draft, the investigation findings, the digest, the time box and the project's own Definition of Ready criteria. It returns a verdict per draft, a readiness punch-list, a placement (an existing now, next or later project, a new one, or the pool), blocked-by edges and collisions with now projects, right-sizing, and docs and decision implications.
+Build a board digest: the open projects (`work-item project list --status now,next,later`, then `project get` for each the drafts could belong to) with status, done-when and items, and the items most related to the drafts (one `work-item list --query <term>` per term, as in § 2, or `--project`). Spawn the `work:scrum-master` agent (`subagent_type: "work:scrum-master"`) in **readiness mode**, passing every draft, the investigation findings, the digest, the time box and the project's own Definition of Ready criteria. It returns a verdict per draft, a readiness punch-list, a placement (an existing now, next or later project, a new one, standalone and queued, or the pool, for `/work:groom`), blocked-by edges and collisions with now projects, right-sizing, and docs and decision implications.
 
 ### 7. Resolve
 
@@ -58,14 +58,14 @@ Work through the punch-list: revise drafts, adjust placement and edges, merge or
 
 ### 8. Approve
 
-Present the set as one unit: every draft in full (for a split, the project first, then its items in order), the placement — each item's project, with the status any new project gets (**later** or **next**; a new project is never filed **now**, since promotion re-reads it against the code and runs the overlap check — `method.md` § *Promotion to now*), each item's state (below), its blocked-by edges — and, where the source is in the repository, that the writes are uncommitted changes. Get the user's explicit go-ahead. Nothing is written before it.
+Present the set as one unit: every draft in full (for a split, the project first, then its items in order), the placement — each item's project, or for a single item that is one coherent change outside any effort, **standalone, queued** (todo with no project, `method.md` § *A single item needs no project*) or **pool, for `/work:groom`** (backlog with no project), with the status any new project gets (**later** or **next**; a new project is never filed **now**, since promotion re-reads it against the code and runs the overlap check — `method.md` § *Promotion to now*), each item's state (below), its blocked-by edges — and, where the source is in the repository, that the writes are uncommitted changes. Get the user's explicit go-ahead. Nothing is written before it.
 
 ### 9. File
 
 In dependency order, so each blocked-by names an item already filed. Every text goes to the shell unexpanded, whoever wrote it: a description or comment body on stdin through a quoted heredoc (`<<'EOF'`), and a `--title`, `--name` or `--done-when` value in single quotes, each `'` in it written `'\''`.
 
 - **A new project first** — `work-item project create --name <name> --status later|next --done-when <text> --description-stdin`, the shared context on stdin.
-- **Each item** — `work-item create --title <title> --state <state> [--project <id>] [--blocked-by <id>]… --description-stdin`. Its state is **todo** when its project is now or next and it is ready; otherwise **backlog** — a placeholder always, as is an item in a later project or in none.
+- **Each item** — `work-item create --title <title> --state <state> [--project <id>] [--blocked-by <id>]… --description-stdin`. Its state is **todo** when it is ready and its project is now or next, or it is placed standalone, queued (filed with no `--project`); otherwise **backlog** — a placeholder always, as is an item in a later project or placed in the pool.
 - **An amendment** (§ 2) — `work-item edit <id> --description-stdin`, and `--project` where the placement changed.
 - **Blocked-by on an existing item** the set must wait for, or that must wait for it — `work-item link <id> --blocked-by <id>`.
 

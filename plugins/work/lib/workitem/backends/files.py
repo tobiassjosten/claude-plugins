@@ -16,7 +16,7 @@ import re
 
 from .. import frontmatter, gitutil
 from ..errors import NotFound, Usage
-from ..model import ITEM_STATES, NEEDS_PROJECT, PROJECT_STATES, RESOLVED, Comment, Item, Project
+from ..model import ITEM_STATES, PROJECT_STATES, RESOLVED, Comment, Item, Project
 from .base import Backend
 
 LOG = "## Log"
@@ -242,8 +242,6 @@ class FilesBackend(Backend):
         if state not in ITEM_STATES:
             raise Usage(f"{state!r} is not a state")
         project_id = self._project_id(project) if project else None
-        if state in NEEDS_PROJECT and not project_id:
-            raise Usage("a queued or worked item belongs to a project; pass --project, or file it as backlog")
         for blocker in blocked_by:
             self._find(blocker)
         item_id = self._next_id()
@@ -267,8 +265,6 @@ class FilesBackend(Backend):
                 raise Usage("a title is one non-empty line")
             fields["title"] = title.strip()
         if clear_project:
-            if fields.get("state") in NEEDS_PROJECT:
-                raise Usage("a queued or worked item belongs to a project; move it to backlog first")
             fields["project"] = None
         elif project is not None:
             fields["project"] = self._project_id(project)
@@ -277,8 +273,6 @@ class FilesBackend(Backend):
 
     def set_state(self, item_id, state):
         path, fields, body = self._find(item_id)
-        if state in NEEDS_PROJECT and not fields.get("project"):
-            raise Usage("a queued or worked item belongs to a project; set its project first")
         fields["state"] = state
         self._write(path, fields, body)
 

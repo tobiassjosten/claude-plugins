@@ -95,10 +95,15 @@ class ItemsTest(LinearCase):
         self.assertIn("created", got)
         self.assertEqual(self.keys[0], ("lin_api_test", 10))
 
-    def test_queued_items_need_a_project(self):
-        self.assertEqual(self.run_cli("create", "--title", "x", "--state", "todo")[0], errors.USAGE)
+    def test_a_standalone_item_is_queued_and_worked(self):
+        item = self.ok("create", "--title", "x", "--state", "todo")
+        self.assertEqual((item["state"], item.get("project")), ("todo", None))
         self.fake.add_issue("Pool item", state="Backlog")
-        self.assertEqual(self.run_cli("move", "ENG-1", "todo")[0], errors.USAGE)
+        for state in ("todo", "in_progress", "in_review", "todo"):
+            self.assertEqual(self.ok("move", "ENG-2", state)["state"], state)
+        claimed = self.ok("claim", "ENG-2")
+        self.assertEqual((claimed["state"], claimed.get("project")), ("in_progress", None))
+        self.assertEqual(self.ok("release", "ENG-2")["state"], "todo")
 
     def test_a_title_is_one_line(self):
         for title in ("two\nlines", " "):
@@ -106,15 +111,10 @@ class ItemsTest(LinearCase):
         self.assertNotIn("WorkItemCreateIssue", [c[0] for c in self.fake.calls])
 
     def test_a_refused_claim_leaves_nothing_behind(self):
-        self.fake.add_issue("Pool item", state="Backlog")
-        code, body = self.run_cli("claim", "ENG-1")
-        self.assertEqual(code, errors.USAGE, body)
-        issue = self.fake.issue("ENG-1")
-        self.assertEqual((issue["assigneeId"], issue["stateId"]), (None, self.fake.state("Backlog")["id"]))
         self.fake.add_issue("Queued", project=self.billing)
         self.bind(states=dict(STATES, in_progress="Doing"))
-        self.assertEqual(self.run_cli("claim", "ENG-2")[0], errors.USAGE)
-        self.assertIsNone(self.fake.issue("ENG-2")["assigneeId"])
+        self.assertEqual(self.run_cli("claim", "ENG-1")[0], errors.USAGE)
+        self.assertIsNone(self.fake.issue("ENG-1")["assigneeId"])
 
     def test_claim_assigns_and_reads_back(self):
         self.fake.add_issue("Add endpoint", project=self.billing)
@@ -133,11 +133,11 @@ class ItemsTest(LinearCase):
         self.assertEqual((issue["assigneeId"], issue["stateId"]), (None, self.fake.state("Todo")["id"]))
 
     def test_a_release_the_move_would_refuse_writes_nothing(self):
-        # A claimed issue whose project was removed in Linear's own UI: the
-        # move back to todo needs a project, so the assignee must stay too.
+        # A claimed issue whose team lacks the todo state the binding names:
+        # the move back would fail, so the assignee must stay too.
         self.fake.add_issue("Add endpoint", project=self.billing)
         self.ok("claim", "ENG-1")
-        self.fake.issue("ENG-1")["projectId"] = None
+        self.bind(states=dict(STATES, todo="Queued"))
         self.assertEqual(self.run_cli("release", "ENG-1")[0], errors.USAGE)
         issue = self.fake.issue("ENG-1")
         self.assertEqual((issue["assigneeId"], issue["stateId"]), ("user-1", self.fake.state("In Progress")["id"]))
@@ -197,7 +197,8 @@ class ItemsTest(LinearCase):
         self.ok("move", "ENG-1", "backlog")
         self.ok("edit", "ENG-1", "--project", "Billing export")
         self.ok("move", "ENG-1", "todo")
-        self.assertEqual(self.run_cli("edit", "ENG-1", "--no-project")[0], errors.USAGE)
+        item = self.ok("edit", "ENG-1", "--no-project")
+        self.assertEqual((item["state"], item.get("project")), ("todo", None))
 
     def test_parents_children_and_labels(self):
         self.fake.add_issue("Export effort", labels=["export", "billing"])
@@ -394,7 +395,8 @@ class ItemsTest(LinearCase):
         self.assertEqual([r["item"]["id"] for r in result["ready"]], ["ENG-1", "ENG-4", "ENG-6"])
         self.assertEqual(result["waiting"][0]["held"][0]["reason"], "blocked by ENG-2")
         self.assertEqual(result["next_project"]["name"], "Onboarding")
-        clauses = [c for c in self.fake.calls if c[0] == "WorkItemIssues"][-1][1]["filter"]["and"]
+        # A Now project's read; the last one is the standalone read.
+        clauses = [c for c in self.fake.calls if c[0] == "WorkItemIssues"][0][1]["filter"]["and"]
         states = next(c["or"] for c in clauses if "or" in c)
         self.assertEqual(sorted(c["state"]["name"]["eqIgnoreCase"] for c in states[:-1]),
                          ["Backlog", "In Progress", "In Review", "Todo"], "the queue reads open items only")
@@ -409,15 +411,19 @@ class ItemsTest(LinearCase):
         self.assertEqual(result["ready"], [])
         self.assertEqual(result["waiting"][0]["held"][0]["reason"], "blocked by OPS-2")
 
-    def test_queue_reads_only_the_now_projects(self):
+    def test_queue_reads_the_now_projects_and_standalone_items(self):
         self.fake.add_project("Later", status="Backlog")
         self.fake.add_issue("Loose", state="Backlog")
         self.fake.add_issue("Billing first", project=self.billing)
         self.fake.calls.clear()
         self.assertEqual([r["item"]["id"] for r in self.ok("queue")["ready"]], ["ENG-2"])
         reads = [c[1]["filter"]["and"] for c in self.fake.calls if c[0] == "WorkItemIssues"]
-        self.assertEqual([[c["project"]["id"]["eq"] for c in r if "project" in c] for r in reads],
-                         [[self.billing["id"]]], "one read, for the one Now project")
+        self.assertEqual([[c["project"] for c in r if "project" in c] for r in reads],
+                         [[{"id": {"eq": self.billing["id"]}}], [{"null": True}]],
+                         "one read for the one Now project, one for standalone items")
+        standalone = [c for c in reads[1] if "or" in c and "state" in c["or"][-1]]
+        self.assertNotIn("backlog", standalone[0]["or"][-1]["state"]["type"]["in"],
+                         "the standalone read leaves the pool out")
 
     def test_queue_project_is_resolved(self):
         self.fake.add_issue("Billing first", project=self.billing)

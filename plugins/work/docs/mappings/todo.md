@@ -41,6 +41,7 @@ A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-it
 | Method concept | In TODO.md |
 |---|---|
 | todo vs backlog | Derived: a task in a now or next project is todo, anywhere else backlog. A task in a now or next project that is not ready carries a `[backlog]` tag. Promoting a later project makes its tasks todo at once, so placeholders must say so (`Not ready — placeholder`), which the queue passes over. |
+| standalone items | None: a task outside a now or next project is backlog, so a single item is filed into a now or next project or left in the pool. `create --state todo` or `move <id> todo` for a task in no such project exits with a usage error. |
 | in_progress, in_review | Not stored. `move` to either exits 3; the task marker records the claim, and the plan file and the session record the review. |
 | done, canceled | The task's lines are removed, as the older `/next` always did; `move` confirms by reading back that it is gone. History is in git. |
 | done, dropped projects | The section is removed — refused while it still holds tasks. |

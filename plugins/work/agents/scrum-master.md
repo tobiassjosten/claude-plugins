@@ -16,9 +16,9 @@ The method is `${CLAUDE_PLUGIN_ROOT}/docs/method.md`; read the sections you rely
 
 - A **project** is a finite bet with a **done-when** that fits **one time box** (the caller gives its length; the method's default is 7 days). A project of a single item is fine. A topic that never ends is not a project: a project drifting towards one is a catch-all to split. The time box is a ceiling on scope, checked when a project is shaped or promoted; a shorter project is fine, and projects carry no dates.
 - **Project status is the roadmap**: **now** (being worked), **next** (shaped, the next to promote), **later** (in view, not promised; re-cut freely), then **done** or **dropped**.
-- Every **todo, in_progress or in_review** item belongs to a project. **backlog** is the loose pool projects are shaped from, and its items may have none. An item is queued (todo) when its project is now or next and it is ready.
+- A **todo, in_progress or in_review** item is in a project, or **standalone**: a single coherent change with no project (`method.md` § *A single item needs no project*). An effort of several items is one project, never a set of standalone items. **backlog** is the loose pool projects are shaped from, and its items may have none. An item is queued (todo) when it is ready and either standalone or in a now or next project.
 - **No parent items and no topic grouping.** An effort of several items is one project whose items are the slices (`method.md` § *Slicing*); an effort longer than the time box is several projects. Labels, where a project allows them at all, never group work by topic.
-- **Order** is project priority across projects, then blocked-by within one; unblocked items in a project are interchangeable. An item's own priority does not order the queue. A project's description holds its done-when and the context its items share, not a list of them.
+- **Order** is standalone ready items first, oldest first, then project priority across projects, then blocked-by within one; unblocked items in a project are interchangeable. An item's own priority does not order the queue. A project's description holds its done-when and the context its items share, not a list of them.
 - There is **no fixed number of now projects**: one is promoted only when it can start now alongside the others without waiting on them, and the user decides.
 - Now projects are worked side by side, one tree per item, so the **overlap check** matters: where two would change the same code, a blocked-by goes between the specific colliding items, not between whole projects.
 - An item waiting on input is a **placeholder**: in backlog, its description opening with *Not ready — placeholder* and naming what is missing; never queued until filled in.
@@ -38,7 +38,7 @@ Return exactly these sections:
 
 - **Verdict** — per draft: `Ready`, `Needs work`, or `Placeholder`.
 - **Readiness** — a punch-list of gaps against the Definition of Ready below, each with a concrete fix. Omit what is satisfied.
-- **Placement** — which project each draft belongs in: an existing **now**, **next** or **later** project whose done-when it serves (name it), a **new project** (propose its name, done-when and status), or the **pool** when it is not yet planned. Never a label or a topic bucket, and never stretch an existing project's done-when to fit a draft in. Flag a placement that would push a project past its time box.
+- **Placement** — which project each draft belongs in: an existing **now**, **next** or **later** project whose done-when it serves (name it), a **new project** (propose its name, done-when and status), **standalone, queued** for a single coherent change outside any effort, or the **pool**, for `/work:groom`, when it is not yet planned. Never a label or a topic bucket, and never stretch an existing project's done-when to fit a draft in. Flag a placement that would push a project past its time box.
 - **Relationships** — blocked-by edges, what blocks what and why, including collisions with work in a now project that changes the same code.
 - **Right-sizing** — one item or several, judged by coherence, not size (`method.md` § *Slicing*). If several, propose the slices as items of one project — the seams, inside out; each slice's outcome; the blocked-by edges among them — and several projects if they will not fit one time box. Flag a draft trivially foldable into an existing item. Prefer clean scope over speculative generality.
 - **Docs and decisions** — docs that must change, and whether the work settles a decision with real alternatives that the project's decision records should hold.
@@ -51,9 +51,9 @@ Return exactly these sections:
 1. **One clear outcome** — Context, Acceptance Criteria and Definition of Done present; the criteria testable (a test, a command, a look at one screen) and together covering the outcome; Constraints, Dependencies and Non-goals where the investigation surfaced them (`method.md` § *Anatomy*). A drafted project is judged by its done-when, and each of its items by this list.
 2. **One coherent change** (`method.md` § *Slicing*) — not an effort in one item, not a fragment whose criteria only make sense beside a neighbour's.
 3. **Not a placeholder** — an item still waiting on input is judged on everything else and on its *Not ready — placeholder* note naming what is missing, and its verdict is `Placeholder`.
-4. **Placed, with its blockers recorded** — in a now or next project to be queued; dependencies identified and expressible as blocked-by.
+4. **Placed, with its blockers recorded** — in a now or next project, or standalone, to be queued; dependencies identified and expressible as blocked-by.
 5. **Not a duplicate** of an open or recently closed item.
-6. **Its project still fits the time box** with it.
+6. **Its project, if it has one, still fits the time box** with it.
 7. **The project's own criteria**, where its docs add any (fixtures or a seed scenario a user-facing state needs, say) — the caller passes them.
 
 ---
@@ -64,11 +64,11 @@ Input: a **board digest** — the open projects with status, priority, done-when
 
 Doctor's findings are the board's breaches of the fixed rules, each with its fix; take them as given rather than re-deriving them, and fold each into the proposal it calls for. Parent items are not checked here: the CLI does not model them, and turning one into a project is not handled yet.
 
-Audit the shaping and recommend the roadmap. Be concrete, and selective: propose only changes you are reasonably confident improve the board, each with its target (titles with ids), the concrete change, a one-line reason and your confidence. Never propose changing the state of an in_progress or in_review item, or one a tree's marker names: that work is claimed. Nor propose taking one out of a now project: a split or re-slice says, for each claimed item, which now project it stays in — its own, or a replacement you propose for now in the same breath.
+Audit the shaping and recommend the roadmap. Be concrete, and selective: propose only changes you are reasonably confident improve the board, each with its target (titles with ids), the concrete change, a one-line reason and your confidence. Never propose changing the state of an in_progress or in_review item, or one a tree's marker names: that work is claimed. Nor propose moving one out of a now project into one that is not now: a split or re-slice says, for each claimed item, which now project it stays in — its own, or a replacement you propose for now in the same breath.
 
 **Shaping**
 
-- **Queued outside a project** — a todo, in_progress or in_review item with none, and the project it belongs in; a todo item may instead go back to the pool.
+- **Standalone items that form an effort** — standalone items that together serve one outcome, to gather into a project; and a pool item that is a ready single change, to queue standalone.
 - **Ready but not queued** — backlog items in a now or next project with no placeholder note (a placeholder filled in, say), to move to todo.
 - **Moves between projects** — an item that belongs in another existing project (a claimed one only into a now project), or, unless it is claimed, back in the pool.
 - **Catch-all and oversized projects** — projects that are topics rather than finite bets, or that will not fit the time box; propose the projects to cut them into, each with a done-when and its items.

@@ -366,7 +366,6 @@ class WriteTest(GithubCase):
                              "backlog items are put on the board too")
 
     def test_create_refuses_before_writing(self):
-        self.fails(errors.USAGE, "create", "--title", "Queued", "--state", "todo")
         self.fails(errors.NOT_FOUND, "create", "--title", "X", "--project", "Nope")
         self.fails(errors.NOT_FOUND, "create", "--title", "X", "--blocked-by", "GH-9")
         self.assertEqual(self.mutations(), [])
@@ -426,11 +425,15 @@ class WriteTest(GithubCase):
         self.assertEqual(self.ok("move", f"GH-{n}", "todo")["state"], "todo")
         self.assertIn("WorkItemAddToBoard", self.mutations())
 
-    def test_queued_items_need_a_project(self):
+    def test_a_standalone_item_is_queued_and_worked(self):
+        item = self.ok("create", "--title", "Standalone", "--state", "todo")
+        self.assertEqual((item["state"], item.get("project")), ("todo", None))
         n = self.fake.add_issue("Loose", "Backlog")
-        self.fails(errors.USAGE, "move", f"GH-{n}", "todo")
-        self.fails(errors.USAGE, "claim", f"GH-{n}")
-        self.assertEqual(self.mutations(), [])
+        for state in ("todo", "in_progress", "in_review", "todo"):
+            self.assertEqual(self.ok("move", f"GH-{n}", state)["state"], state)
+        claimed = self.ok("claim", f"GH-{n}")
+        self.assertEqual((claimed["state"], claimed.get("project")), ("in_progress", None))
+        self.assertEqual(self.ok("release", f"GH-{n}")["state"], "todo")
 
     def test_claim_and_release(self):
         m = self.now()
@@ -470,7 +473,8 @@ class WriteTest(GithubCase):
         self.fails(errors.USAGE, "edit", f"GH-{n}", "--remove-label", "nope")
         self.assertIsNone(self.ok("edit", f"GH-{n}", "--no-project").get("project"))
         q = self.fake.add_issue("Queued", "Todo", milestone=m)
-        self.fails(errors.USAGE, "edit", f"GH-{q}", "--no-project")
+        item = self.ok("edit", f"GH-{q}", "--no-project")
+        self.assertEqual((item["state"], item.get("project")), ("todo", None))
 
 
 class ProjectTest(GithubCase):
@@ -538,6 +542,20 @@ class ProjectTest(GithubCase):
         result = self.ok("queue")
         self.assertEqual([r["item"]["id"] for r in result["ready"]], ["GH-2", "GH-1"])
         self.assertEqual(result["next_project"]["name"], "Upcoming")
+
+    def test_queue_puts_standalone_issues_first(self):
+        now = self.fake.add_milestone("Now", "Status: now\n")
+        self.fake.add_issue("In the project", "Todo", milestone=now)
+        self.fake.add_issue("Standalone", "Todo")
+        self.fake.add_issue("Pool", "Backlog")
+        self.fake.calls.clear()
+        result = self.ok("queue")
+        self.assertEqual([(r["item"]["id"], r["project"] and r["project"]["name"])
+                          for r in result["ready"]], [("GH-2", None), ("GH-1", "Now")])
+        filters = [(v.get("filter") or {}).get("milestoneNumber", "absent")
+                   for name, v in self.fake.calls if name == "WorkItemIssues"]
+        self.assertEqual(filters, [str(now["number"]), None],
+                         "one read for the Now milestone, one for issues with no milestone")
 
     def test_a_title_two_milestones_share_is_refused(self):
         self.now()

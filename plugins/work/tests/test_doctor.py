@@ -141,14 +141,16 @@ class CleanBoardTest(unittest.TestCase):
 
 
 class ItemChecksTest(unittest.TestCase):
-    def test_needs_project(self):
-        result = check([now()], [item("A-1", project=None), item("A-2", "in_review", project=None),
-                                 item("A-3", "backlog", project=None)])
-        self.assertEqual(found(result, "needs-project"), [("needs-project", "A-1"),
-                                                         ("needs-project", "A-2")])
-        fixes = [f["fix"] for f in result["findings"] if f["check"] == "needs-project"]
-        self.assertEqual(fixes[0], {"command": ["work-item", "move", "A-1", "backlog"]})
-        self.assertIn("decide", fixes[1])
+    def test_a_standalone_item_is_no_breach(self):
+        # A single item may be queued and worked with no project.
+        result = check([now()], [item("P-1"), item("A-1", project=None),
+                                 item("A-2", "in_progress", project=None, assignee="me"),
+                                 item("A-3", "in_review", project=None, assignee="me"),
+                                 item("A-4", "backlog", project=None)])
+        self.assertEqual(found(result), [])
+        # The Definition of Ready still holds for one.
+        result = check([now()], [item("P-1"), item("A-5", project=None, description="Just a title.")])
+        self.assertEqual(found(result), [("todo-not-ready", "A-5")])
 
     def test_todo_outside_active(self):
         later = Project(id="l", name="L", status="later", done_when="x")

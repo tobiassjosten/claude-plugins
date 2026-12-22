@@ -57,7 +57,7 @@ With labels (`states` optional):
    - **Within a project:** GitHub's issue dependencies ("blocked by"). `work-item link` adds or removes one. An issue lists only its open blockers, in any repository.
    - **Age:** the issue's creation time.
 5. **Ticking a box?** The `- [ ]` lines in the issue's body. `work-item tick` rewrites the body and reads it back.
-6. **Claiming?** `work-item claim` assigns the issue to the token's owner and sets its state to `in_progress` — the board's option, or the label — then reads the state back. An issue with no milestone is refused before anything changes. `work-item release` removes the issue's assignees and sets its state to `todo`, refusing an issue that is not in progress or in review, or is assigned to someone else.
+6. **Claiming?** `work-item claim` assigns the issue to the token's owner and sets its state to `in_progress` — the board's option, or the label — then reads the state back. An issue with no milestone is claimed like any other. `work-item release` removes the issue's assignees and sets its state to `todo`, refusing an issue that is not in progress or in review, or is assigned to someone else.
 
 ### With a board
 

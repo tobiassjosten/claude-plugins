@@ -62,6 +62,44 @@ class QueueTest(unittest.TestCase):
         self.assertTrue(waiting["b"]["empty"])
         self.assertEqual(result["next_project"]["id"], "n")
 
+    def test_standalone_items_come_first_oldest_first(self):
+        items = [
+            Item(id="A-1", title="project item", state="todo", project="a", created="2025-01-01"),
+            Item(id="S-2", title="newer", state="todo", created="2026-02-01"),
+            Item(id="S-1", title="older", state="todo", created="2026-01-01"),
+            Item(id="S-3", title="pool", state="backlog", created="2024-01-01"),
+        ]
+        result = queue.build(self.projects, items, set())
+        self.assertEqual(ids(result), ["S-1", "S-2", "A-1"])
+        self.assertEqual([r["project"] for r in result["ready"][:2]], [None, None])
+        self.assertNotIn(None, [w["project"] for w in result["waiting"]])
+
+    def test_standalone_items_are_held_like_a_projects(self):
+        items = [
+            Item(id="A-1", title="blocker in a project", state="in_progress", project="a"),
+            Item(id="S-1", title="blocked by a project item", state="todo", blocked_by=["A-1"]),
+            Item(id="S-2", title="blocked by a standalone item", state="todo", blocked_by=["S-3"]),
+            Item(id="S-3", title="standalone blocker", state="in_review"),
+            Item(id="S-4", title="Not ready — placeholder", state="todo"),
+            Item(id="S-5", title="claimed", state="todo"),
+        ]
+        result = queue.build(self.projects, items, {"S-5"})
+        self.assertEqual(ids(result), [])
+        standalone = result["waiting"][0]
+        self.assertIsNone(standalone["project"])
+        self.assertFalse(standalone["empty"])
+        self.assertEqual(standalone["in_flight"], ["S-3"])
+        self.assertEqual({h["id"]: h["reason"] for h in standalone["held"]},
+                         {"S-1": "blocked by A-1", "S-2": "blocked by S-3",
+                          "S-4": "placeholder", "S-5": "claimed by a tree"})
+
+    def test_one_project_leaves_standalone_items_out(self):
+        items = [Item(id="S-1", title="s", state="todo"),
+                 Item(id="B-1", title="b", state="todo", project="b")]
+        result = queue.build(self.projects, items, set(), only_project="b")
+        self.assertEqual(ids(result), ["B-1"])
+        self.assertNotIn(None, [w["project"] for w in result["waiting"]])
+
     def test_one_project(self):
         items = [Item(id="A-1", title="a", state="todo", project="a"),
                  Item(id="B-1", title="b", state="todo", project="b")]

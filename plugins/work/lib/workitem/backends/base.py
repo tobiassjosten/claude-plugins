@@ -11,7 +11,7 @@ here from the primitives, so every backend gets the same semantics.
 
 from .. import checklist
 from ..errors import NotFound, ReadBackMismatch, Unsupported, Usage
-from ..model import ITEM_STATES, NEEDS_PROJECT, PROJECT_STATES
+from ..model import ITEM_STATES, PROJECT_STATES
 
 VERBS = (
     "whoami", "list", "get", "create", "edit", "move", "claim", "release", "comment",
@@ -185,8 +185,9 @@ class Backend:
         """Undo a claim: unassign, then back to todo, the state the queue
         selects from, reading both back. Refuses, before writing anything, an
         item that is not claimed — not in_progress or in_review, or assigned to
-        someone else — and one the move back to todo would refuse, so a refusal
-        never leaves an item half released."""
+        someone else — so a refusal never leaves an item half released. A
+        backend whose move back to todo can fail refuses that before calling
+        up."""
         if "release" in self.INSTEAD:
             self.unsupported("release")
         item = self.get_item(item_id)
@@ -194,8 +195,6 @@ class Backend:
             raise Usage(f"{item_id} is {item.state}, not claimed: nothing to release")
         if item.assignee and item.assignee != self.whoami()["name"]:
             raise Usage(f"{item_id} is assigned to {item.assignee}, not to you: leave it to them")
-        if "todo" in NEEDS_PROJECT and not item.project:
-            raise Usage("a queued item belongs to a project; set its project first")
         self.unassign(item_id)
         out = self.move(item_id, "todo")
         if self.get_item(item_id).assignee:

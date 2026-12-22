@@ -38,17 +38,17 @@ A resumed item is not trusted on the marker's word: § 6 verifies it before anyt
 
 **Otherwise:**
 
-- **No argument** — `work-item queue`. Its `ready` list is the method's order (`docs/method.md` § *Order*): take the first item not claimed (§ 3). With none ready, report what each now project waits on — its `waiting` entry's `held` items with their reasons, items `in_flight`, and an `empty` project (no open items left: its done-when is checked with the user and the project closed, by `/work:forge <project>` or `/work:groom`, `docs/method.md` § *Working and closing a project*) — and the `next_project` to promote, then stop: there is nothing to pick.
+- **No argument** — `work-item queue`. Its `ready` list is the method's order (`docs/method.md` § *Order*): take the first item not claimed (§ 3). With none ready, report what the standalone items (the `waiting` entry whose `project` is null) and each now project wait on — its `waiting` entry's `held` items with their reasons, items `in_flight`, and an `empty` project (no open items left: its done-when is checked with the user and the project closed, by `/work:forge <project>` or `/work:groom`, `docs/method.md` § *Working and closing a project*) — and the `next_project` to promote, then stop: there is nothing to pick.
 - **An item id** — `work-item get <id>`.
 - **A project** (its id or name) — `work-item project get <arg>`. An argument both an item and a project match → ask (`AskUserQuestion`) which was meant. By the project's status (`docs/method.md` § *Working and closing a project*):
   - **now** — `work-item queue --project <id>`, read as for no argument but for this project only.
-  - **next or later** — work happens only in a now project, so ask (`AskUserQuestion`) whether to promote it, or stop. Promoting is `docs/method.md` § *Promotion to now*: re-read its items, check the fit, run the overlap check, then — as the plan's bookkeeping, written on approval — `work-item project move <id> now` and move its ready backlog items to todo. Select from its items as the queue would once it is now.
+  - **next or later** — a project's items are worked only while it is now, so ask (`AskUserQuestion`) whether to promote it, or stop. Promoting is `docs/method.md` § *Promotion to now*: re-read its items, check the fit, run the overlap check, then — as the plan's bookkeeping, written on approval — `work-item project move <id> now` and move its ready backlog items to todo. Select from its items as the queue would once it is now.
   - **done or dropped** — not worked: report its status and stop.
 - **Text** — `work-item list --query <text>`, and take the open item that best matches; several plausible matches → ask.
 
 The item picked must be pickable, whichever way it was found:
 
-- **In a now project.** An item with no project, or in a next or later one, is first placed or promoted (as above), after asking, while planning.
+- **Standalone or in a now project.** An item with no project is standalone (`docs/method.md` § *A single item needs no project*) and is picked as it is, with no placement. One in a next or later project is first promoted (as above), after asking, while planning.
 - **Ready** (`docs/method.md` § *Definition of Ready*). A placeholder (its title or description starts *Not ready*), or a backlog item, is not picked: report what it waits on. An item missing Context, Acceptance Criteria or Definition of Done is reported as not ready; picking it anyway is the user's call, and the plan then writes the missing sections first.
 - **Unblocked.** An item whose `blocked_by` still lists open items is reported with them, not picked.
 
@@ -95,7 +95,7 @@ Enter plan mode and plan the item (`docs/method.md` § *2. Plan*). The item stay
 
 1. **Preparing**, where § 5 entered a tree (created, reused or resumed): `workspace-tree.md` step 7 — the base guard's reset first, when step 6 deferred it. Check while planning whether the project provides `.claude/workspace/provision` (`test -x .claude/workspace/provision`, or, where the reset is deferred, `git ls-tree origin/<default> -- .claude/workspace/provision` showing mode `100755`); where it is absent, say so in the plan rather than listing the call.
    **Or a branch**, where the item is worked in place in the main checkout and the project's branch model is feature branches by what it says (`${CLAUDE_PLUGIN_ROOT}/docs/publish.md` § *Branch model*, step 1), unless the checkout is already on this item's branch: `git fetch origin`, then `git switch --no-track -c <name> origin/<default>` — `--no-track`, so a plain pull or push never goes to the default branch — named by the project's branch-naming rule where it states one, else for the item's id. It comes before the claim, so the marker records the branch the work is committed on.
-2. **Promotion**, where § 2 promoted the item's project or placed the item in one: those `work-item project move`/`edit --project`/`move` steps.
+2. **Promotion**, where § 2 promoted the item's project: those `work-item project move`/`move` steps.
 3. **The bookkeeping** (`docs/method.md` § *2. Plan*), which approving the plan triggers:
    - **Claim** — `work-item claim <id>`, unless `capabilities` lists `claim` as unsupported: there the marker is the whole claim, and the plan says so.
    - **The plan as a comment** — `work-item comment <id>` with the approved plan on stdin, unless `comment` is unsupported.

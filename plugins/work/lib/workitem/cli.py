@@ -220,13 +220,17 @@ def run(args):
     if v == "tick":
         return backend.tick(args.id, args.box, checked=not args.uncheck)
     if v == "queue":
-        # Only the Now projects' open items, the only ones the queue weighs:
-        # a tracker's backlog and years of done issues stay out of the read,
-        # and an item's blocked_by already lists only its open blockers.
+        # Only the Now projects' open items and the queued or claimed
+        # standalone ones, the only ones the queue weighs: other projects'
+        # items and years of done issues stay out of the read, and an item's
+        # blocked_by already lists only its open blockers.
         only = backend.get_project(args.project).id if args.project else None
         projects = backend.list_projects()
         items = [item for p in projects if p.status == "now" and only in (None, p.id)
                  for item in backend.list_items(states=list(OPEN), project=p.id)]
+        if only is None:
+            items += backend.list_items(states=[s for s in OPEN if s != "backlog"],
+                                        no_project=True)
         return queue.build(projects, items, marker.claimed_ids(tree), only_project=only)
     if v == "prepare":
         return backend.prepare(apply=not args.check)

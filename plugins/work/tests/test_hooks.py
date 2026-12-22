@@ -141,6 +141,8 @@ class SessionStartTest(unittest.TestCase):
         self.assertIn(support.PLUGIN, text)  # {root} resolved to the plugin
         self.assertNotIn("{backend}", text)
         self.assertIn("Nothing is in flight for you", text)
+        # Claude Code keeps at most 10,000 characters of a hook's context.
+        self.assertLess(len(text), 10000)
 
     def test_a_binding_behind_the_plugins_setup_suggests_migrate(self):
         self.repo.configure("files")

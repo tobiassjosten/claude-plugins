@@ -29,7 +29,7 @@ One Linear team's issues and projects, through Linear's GraphQL API with the dev
    - **Within a project:** order comes from blocks relations; `work-item link` adds or removes one. An issue lists only its open blockers, in any team, so one blocked from another team is held too.
    - **Age:** the issue's creation time.
 5. **Ticking a box?** The `- [ ]` lines in the issue's description. `work-item tick` rewrites the description and reads it back.
-6. **Claiming?** `work-item claim` assigns the issue to the key's owner and moves it to the `in_progress` state, then reads it back. An issue with no project is refused before anything changes. The skill then binds the task marker. `work-item release` undoes a claim: it unassigns the issue and moves it to the `todo` state, reading both back, and refuses before any write an issue that is not in progress or in review, is assigned to someone else, has no project, or whose team lacks the `todo` state.
+6. **Claiming?** `work-item claim` assigns the issue to the key's owner and moves it to the `in_progress` state, then reads it back. An issue with no project is claimed like any other. The skill then binds the task marker. `work-item release` undoes a claim: it unassigns the issue and moves it to the `todo` state, reading both back, and refuses before any write an issue that is not in progress or in review, is assigned to someone else, or whose team lacks the `todo` state.
 
 ## What degrades
 
@@ -41,7 +41,7 @@ Nothing in the method. The limits are Linear's:
 | project priority | Only 0 to 4; `--priority` outside that is refused. Four priorities can't order more than four Now projects, so a tie falls back to Linear's manual order. |
 | a long done-when | A summary holds at most 255 characters, so a longer done-when is refused as a usage error; keep it to one sentence and put the rest in the content. |
 | sub-issues and labels | The method has neither, but Linear does, so an issue's `parent`, `children` and `labels` are read for `work-item doctor` to find; `edit --no-parent` and `--remove-label` undo them. Nothing files a sub-issue or adds a label. |
-| listing | A listing reads at most 2000 issues, projects or comments on one issue, and an issue at most 50 relations or labels (of its children only the first 50 are read, enough to tell a parent: each child names its own); past that it fails rather than truncating, since a cut-short listing would read as a smaller board. `queue` reads only the Now projects' open issues, one read per project. |
+| listing | A listing reads at most 2000 issues, projects or comments on one issue, and an issue at most 50 relations or labels (of its children only the first 50 are read, enough to tell a parent: each child names its own); past that it fails rather than truncating, since a cut-short listing would read as a smaller board. `queue` reads the Now projects' open issues, one read per project, and, without `--project`, the queued or claimed issues with no project in one more. |
 
 ## Testing
 

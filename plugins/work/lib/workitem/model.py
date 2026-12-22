@@ -14,8 +14,6 @@ PROJECT_STATES = ("later", "next", "now", "done", "dropped")
 # An item in one of these no longer blocks anything.
 RESOLVED = ("done", "canceled")
 OPEN = tuple(s for s in ITEM_STATES if s not in RESOLVED)
-# Queued or worked: an item in one of these belongs to a project.
-NEEDS_PROJECT = ("todo", "in_progress", "in_review")
 # Claimed: being worked or awaiting the user's review.
 IN_FLIGHT = ("in_progress", "in_review")
 # A project that is still a bet rather than a closed one.

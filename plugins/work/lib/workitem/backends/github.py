@@ -38,7 +38,7 @@ import urllib.request
 from .. import auth
 from ..errors import (BackendError, CredentialMissing, CredentialRejected, NotFound,
                       Usage, WorkItemError)
-from ..model import ITEM_STATES, NEEDS_PROJECT, OPEN_PROJECT, RESOLVED, Comment, Item, Project
+from ..model import ITEM_STATES, OPEN_PROJECT, RESOLVED, Comment, Item, Project
 from .base import Backend
 
 API = "https://api.github.com"
@@ -70,7 +70,7 @@ OPEN_ON_RESOLVED = "in_review"
 # what it means.
 LABEL_LOOK = {
     "backlog": ("ededed", "work-item: in the backlog, not yet queued"),
-    "todo": ("c5def5", "work-item: queued in a project, ready to pick"),
+    "todo": ("c5def5", "work-item: queued, ready to pick"),
     "in_progress": ("1d76db", "work-item: claimed and being worked"),
     "in_review": ("0b3d91", "work-item: awaiting review"),
 }
@@ -748,6 +748,10 @@ query WorkItemIssue($owner: String!, $repo: String!, $number: Int!) {
         filters = {}
         if project:
             filters["milestoneNumber"] = str(self._find_project(project)["number"])
+        elif no_project:
+            # An explicit null selects the issues with no milestone (GitHub's
+            # IssueFilters docs); the filter below still applies.
+            filters["milestoneNumber"] = None
         if mine:
             filters["assignee"] = self._me()["login"]
         if filters:
@@ -903,8 +907,6 @@ mutation WorkItemRemoveLabels($input: RemoveLabelsFromLabelableInput!) {
         state = state or "backlog"
         if state not in ITEM_STATES:
             raise Usage(f"{state!r} is not a state")
-        if state in NEEDS_PROJECT and not project:
-            raise Usage("a queued or worked item belongs to a project; pass --project, or file it as backlog")
         board = self._board()
         marker = self._marker(state)
         milestone = self._find_project(project) if project else None
@@ -956,8 +958,6 @@ mutation WorkItemCreateIssue($input: CreateIssueInput!) {
         if description is not None:
             change["body"] = description
         if clear_project:
-            if self._item(node).state in NEEDS_PROJECT:
-                raise Usage("a queued or worked item belongs to a project; move it to backlog first")
             change["milestoneId"] = None
         elif project is not None:
             change["milestoneId"] = self._find_project(project)["id"]
@@ -994,17 +994,12 @@ mutation WorkItemRemoveParent($input: RemoveSubIssueInput!) {
 
     def set_state(self, item_id, state):
         node = self._issue(item_id)
-        if state in NEEDS_PROJECT and not node.get("milestone"):
-            raise Usage("a queued or worked item belongs to a project; set its project first")
         self._marker(state)
         self._apply_state(node, state)
 
     def claim(self, item_id):
-        """Refuse what can be checked before any write — an item with no
-        project, a state the board lacks — so such a refusal leaves nothing
-        behind on the shared board."""
-        if not self.get_item(item_id).project:
-            raise Usage("a queued or worked item belongs to a project; set its project first")
+        """Refuse a state the board lacks before any write, so such a refusal
+        leaves nothing behind on the shared board."""
         self._marker("in_progress")
         return super().claim(item_id)
 

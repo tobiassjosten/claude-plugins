@@ -26,7 +26,7 @@ import urllib.request
 from .. import auth
 from ..errors import (BackendError, CredentialMissing, CredentialRejected, NotFound,
                       Usage, WorkItemError)
-from ..model import ITEM_STATES, NEEDS_PROJECT, PROJECT_STATES, RESOLVED, Comment, Item, Project
+from ..model import ITEM_STATES, PROJECT_STATES, RESOLVED, Comment, Item, Project
 from .base import DEFAULT_ID_PATTERN, Backend
 
 API = "https://api.linear.app/graphql"
@@ -458,8 +458,6 @@ query WorkItemComments($id: String!, $after: String) {
         state = state or "backlog"
         if state not in ITEM_STATES:
             raise Usage(f"{state!r} is not a state")
-        if state in NEEDS_PROJECT and not project:
-            raise Usage("a queued or worked item belongs to a project; pass --project, or file it as backlog")
         blockers = [self._issue(b)["id"] for b in blocked_by]
         new = {"teamId": self._team_id(), "title": title, "description": description,
                "stateId": self._state_id(state)}
@@ -514,8 +512,6 @@ mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
         if clear_parent:
             change["parentId"] = None
         if clear_project:
-            if self.get_item(item_id).state in NEEDS_PROJECT:
-                raise Usage("a queued or worked item belongs to a project; move it to backlog first")
             change["projectId"] = None
         elif project is not None:
             change["projectId"] = self._find_project(project)["id"]
@@ -525,16 +521,11 @@ mutation WorkItemUpdateIssue($id: String!, $input: IssueUpdateInput!) {
         return self.get_item(item_id)
 
     def set_state(self, item_id, state):
-        if state in NEEDS_PROJECT and not self.get_item(item_id).project:
-            raise Usage("a queued or worked item belongs to a project; set its project first")
         self._update(item_id, {"stateId": self._state_id(state)})
 
     def claim(self, item_id):
-        """Refuse what can be checked before any write — an item with no
-        project, a state the team lacks — so such a refusal leaves nothing
-        behind on the shared board."""
-        if not self.get_item(item_id).project:
-            raise Usage("a queued or worked item belongs to a project; set its project first")
+        """Refuse a state the team lacks before any write, so such a refusal
+        leaves nothing behind on the shared board."""
         self._state_id("in_progress")
         return super().claim(item_id)
 

@@ -19,11 +19,11 @@ import shlex
 
 from . import marker
 from .checklist import headings
-from .model import IN_FLIGHT, NEEDS_PROJECT, OPEN_PROJECT
+from .model import IN_FLIGHT, OPEN_PROJECT
 
 SECTIONS = ("Context", "Acceptance Criteria", "Definition of Done")
 
-ITEM_CHECKS = ("needs-project", "todo-outside-active", "placeholder-queued",
+ITEM_CHECKS = ("todo-outside-active", "placeholder-queued",
                "in-flight-outside-now", "todo-not-ready", "in-flight-unassigned",
                "state-conflict", "parent-item", "labels-off")
 PROJECT_CHECKS = ("no-done-when", "now-finished", "closed-with-open-items")
@@ -33,7 +33,6 @@ CHECKS = SETUP_CHECKS + ITEM_CHECKS + PROJECT_CHECKS + MARKER_CHECKS
 
 RULES = {
     "tracker-setup": "method.md § Checking the board",
-    "needs-project": "method.md § Every queued or worked item belongs to a project",
     "todo-outside-active": "method.md § Definition of Ready",
     "placeholder-queued": "method.md § Placeholders",
     "in-flight-outside-now": "method.md § Working and closing a project",
@@ -111,13 +110,6 @@ def _item_findings(items, projects, has_assignees, hierarchy=False, labels_allow
         project = _project_of(item, projects) if item.project else None
         status = project.status if project else None
         subject = _subject_item(item)
-
-        if item.state in NEEDS_PROJECT and not item.project:
-            fix = (_command("work-item", "move", item.id, "backlog") if item.state == "todo"
-                   else _decide("which now project it belongs to (`work-item edit "
-                                f"{item.id} --project <project>`)"))
-            out.append(_finding("needs-project", subject,
-                                f"{item.state} but in no project", fix))
 
         if item.state == "todo" and status == "later":
             out.append(_finding("todo-outside-active", subject,

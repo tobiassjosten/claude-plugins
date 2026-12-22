@@ -220,7 +220,12 @@ class FakeGitHub:
         unread = set(filters) - {"milestoneNumber", "assignee"}
         assert not unread, f"the fake does not model issue filters {sorted(unread)}"
         if "milestoneNumber" in filters:
-            views = [i for i in views if str(i["milestone"]) == filters["milestoneNumber"]]
+            # GitHub's own reading: null is no milestone, "*" any milestone.
+            wanted = filters["milestoneNumber"]
+            views = [i for i in views
+                     if (i["milestone"] is None if wanted is None
+                         else i["milestone"] is not None if wanted == "*"
+                         else str(i["milestone"]) == wanted)]
         if "assignee" in filters:
             views = [i for i in views
                      if any(self.users[u]["login"] == filters["assignee"] for u in i["assignees"])]

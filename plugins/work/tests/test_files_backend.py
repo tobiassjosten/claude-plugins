@@ -44,11 +44,18 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(got["description"], ANATOMY.strip("\n"))
         self.assertIn("created", got)
 
-    def test_queued_items_need_a_project(self):
-        code, _ = cli(self.tree, "create", "--title", "x", "--state", "todo")
-        self.assertEqual(code, errors.USAGE)
+    def test_a_standalone_item_is_queued_and_worked(self):
+        code, item = cli(self.tree, "create", "--title", "x", "--state", "todo")
+        self.assertEqual((code, item["state"], item.get("project")), (0, "todo", None))
         self.create("Pool item")
-        self.assertEqual(cli(self.tree, "move", "W-1", "todo")[0], errors.USAGE)
+        for state in ("todo", "in_progress", "in_review"):
+            code, item = cli(self.tree, "move", "W-2", state)
+            self.assertEqual((code, item["state"]), (0, state))
+        self.assertEqual(cli(self.tree, "move", "W-2", "todo")[0], 0)
+        code, item = cli(self.tree, "claim", "W-2")
+        self.assertEqual((code, item["state"]), (0, "in_progress"))
+        code, item = cli(self.tree, "release", "W-2")
+        self.assertEqual((code, item["state"]), (0, "todo"))
 
     def test_claim_assigns_and_reads_back(self):
         self.create("Add endpoint", "--project", "billing-export", "--state", "todo")
@@ -157,12 +164,23 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(q["ready"], [])
         self.assertEqual(q["next_project"]["id"], "onboarding")
 
+    def test_queue_puts_standalone_items_first(self):
+        self.create("Schema", "--project", "search", "--state", "todo")
+        self.create("Loose fix", "--state", "todo")
+        self.create("Pool idea")
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([(r["project"] or {}).get("id") for r in q["ready"]], [None, "search"])
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-2", "W-1"])
+        _, q = cli(self.tree, "queue", "--project", "search")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["W-1"])
+
     def test_edit(self):
         self.create("Add endpoint", "--project", "billing-export")
         _, item = cli(self.tree, "edit", "W-1", "--title", "Add the endpoint", "--project", "search")
         self.assertEqual((item["title"], item["project"]), ("Add the endpoint", "search"))
         cli(self.tree, "move", "W-1", "todo")
-        self.assertEqual(cli(self.tree, "edit", "W-1", "--no-project")[0], errors.USAGE)
+        _, item = cli(self.tree, "edit", "W-1", "--no-project")
+        self.assertEqual((item["state"], item.get("project")), ("todo", None))
         self.assertEqual(cli(self.tree, "edit", "W-1")[0], errors.USAGE)
 
     def test_every_state_reads_back(self):

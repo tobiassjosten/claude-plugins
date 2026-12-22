@@ -6,9 +6,9 @@ This project plans and delivers work by the work plugin's method, on a `{backend
 
 - A **project** is a finite bet with a done-when whose scope fits one time box of {timebox_days} days: a ceiling checked when it is shaped or promoted, not a duration. Projects carry no dates.
 - Project status is the roadmap: **now** (being worked), **next** (shaped, the next to promote), **later** (in view, not promised), then **done** or **dropped**.
-- Every todo, in_progress or in_review item belongs to a project; **backlog** is the loose pool projects are shaped from. An effort of several items is one project. Never file a parent item with children.
-- Order: project priority across projects, blocked-by within one, oldest among the unblocked. `work-item queue` computes it. Add blocked-by only where a real dependency exists.
-- Work happens only in a now project. Promoting one to now is the user's decision, made after re-reading its items against the code, checking the fit and running the overlap check against the other now projects (blocked-by between the specific colliding items, not whole projects).
+- A todo, in_progress or in_review item is in a project, or **standalone**: a single coherent change with no project, queued on the user's approval, at filing or when grooming. An effort of several items is one project. **backlog** is the loose pool projects are shaped from. Never file a parent item with children.
+- Order: standalone ready items first, oldest first; then project priority across projects, blocked-by within one, oldest among the unblocked. `work-item queue` computes it. Add blocked-by only where a real dependency exists.
+- A project's items are worked only while it is now; a standalone item is worked as it is. Promoting a project to now is the user's decision, made after re-reading its items against the code, checking the fit and running the overlap check against the other now projects (blocked-by between the specific colliding items, not whole projects).
 - An item waiting on material opens with "Not ready — placeholder" and stays in backlog until the material is there.
 
 ## Lifecycle — the hard rules
