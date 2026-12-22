@@ -4,7 +4,8 @@
   code-methods validate [--methods-dir DIR] [--root DIR]
 
 Output is JSON on stdout. `list` prints every method and variant the methods
-directory holds, with its base and, for a file that cannot be used, its fault.
+directory holds, with its base, for a file that cannot be used its fault, and
+for each name its problem: why declaring it would fail validate, if it would.
 `validate` checks the repository's .claude/code-methods.json against the
 schema and the methods directory. A failure prints {"error", "message"}, the
 message also going to stderr, and exits 2, as `work-item config validate`
@@ -36,7 +37,7 @@ def parser():
     p = argparse.ArgumentParser(prog="code-methods")
     sub = p.add_subparsers(dest="verb", required=True)
     sub.add_parser("list", parents=[common], help="every method and variant, "
-                   "with its base and any fault")
+                   "with its base, any fault and any problem")
     val = sub.add_parser("validate", parents=[common], help=f"check "
                          f"{declaration.PATH}")
     val.add_argument("--root", metavar="DIR", help="the repository (default: "
@@ -67,7 +68,11 @@ def _catalog(override):
 def run(args):
     catalog = _catalog(args.methods_dir)
     if args.verb == "list":
-        return [{"name": m.name, "base": m.base, "fault": m.fault}
+        # problem is why declaring the name would fail validate: its own
+        # fault, a base that is missing or cannot be used, a variant not named
+        # for its base.
+        return [{"name": m.name, "base": m.base, "fault": m.fault,
+                 "problem": methodsmod.chain(m.name, catalog)[1]}
                 for m in catalog.values()]
     root = os.path.abspath(args.root) if args.root else repo.toplevel(os.getcwd())
     try:

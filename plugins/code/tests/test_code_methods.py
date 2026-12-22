@@ -57,10 +57,36 @@ class ListTest(unittest.TestCase):
         code, out, _ = run("list", "--methods-dir", str(METHODS))
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), [
-            {"name": "ddd", "base": None, "fault": None},
-            {"name": "ddd-cqrs", "base": "ddd", "fault": None},
-            {"name": "ddd-go", "base": "ddd", "fault": None},
-            {"name": "solid", "base": None, "fault": None},
+            {"name": "ddd", "base": None, "fault": None, "problem": None},
+            {"name": "ddd-cqrs", "base": "ddd", "fault": None, "problem": None},
+            {"name": "ddd-go", "base": "ddd", "fault": None, "problem": None},
+            {"name": "solid", "base": None, "fault": None, "problem": None},
+        ])
+
+    def test_names_what_keeps_a_name_from_being_declared(self):
+        # A variant not named for its base, or one whose base is missing or
+        # faulty, has no fault in its own file, but validate would reject
+        # declaring it.
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "strict.md").write_text("---\nbase: solid\n---\n", encoding="utf-8")
+            Path(d, "solid.md").write_text("x\n", encoding="utf-8")
+            Path(d, "ddd-go.md").write_text("---\nbase: ddd\n---\n", encoding="utf-8")
+            hexagonal = Path(d, "hexagonal.md")
+            hexagonal.write_text("---\nbase hex\n---\n", encoding="utf-8")
+            Path(d, "hexagonal-cqrs.md").write_text("---\nbase: hexagonal\n---\n", encoding="utf-8")
+            code, out, _ = run("list", "--methods-dir", d)
+        self.assertEqual(code, 0)
+        bad = f"bad frontmatter in {hexagonal}: unsupported frontmatter line: 'base hex'"
+        self.assertEqual(json.loads(out), [
+            {"name": "ddd-go", "base": "ddd", "fault": None,
+             "problem": "ddd-go: its base ddd is missing"},
+            {"name": "hexagonal", "base": None, "fault": bad,
+             "problem": f"hexagonal: {bad}"},
+            {"name": "hexagonal-cqrs", "base": "hexagonal", "fault": None,
+             "problem": f"hexagonal: {bad}"},
+            {"name": "solid", "base": None, "fault": None, "problem": None},
+            {"name": "strict", "base": "solid", "fault": None,
+             "problem": "strict: names solid as its base, so must be named solid-<qualifier>"},
         ])
 
     def test_shows_a_files_fault(self):
@@ -72,6 +98,7 @@ class ListTest(unittest.TestCase):
         self.assertEqual(json.loads(out), [{
             "name": "ddd-go", "base": None,
             "fault": f"bad frontmatter in {path}: unsupported frontmatter line: 'base ddd'",
+            "problem": f"ddd-go: bad frontmatter in {path}: unsupported frontmatter line: 'base ddd'",
         }])
 
     def test_missing_default_methods_directory_is_a_fault(self):
@@ -128,7 +155,8 @@ class ListTest(unittest.TestCase):
             code, out, _ = run("list", "--methods-dir", d)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), [
-            {"name": "ddd", "base": None, "fault": f"cannot read {path}: Permission denied"},
+            {"name": "ddd", "base": None, "fault": f"cannot read {path}: Permission denied",
+             "problem": f"ddd: cannot read {path}: Permission denied"},
         ])
 
     def test_default_is_the_plugins_own_directory(self):
@@ -136,9 +164,10 @@ class ListTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(methods.DEFAULT_DIR))
         code, out, _ = run("list")
         self.assertEqual(code, 0)
+        catalog = methods.available(methods.DEFAULT_DIR)
         self.assertEqual(json.loads(out), [
-            {"name": m.name, "base": m.base, "fault": m.fault}
-            for m in methods.available(methods.DEFAULT_DIR).values()
+            {"name": m.name, "base": m.base, "fault": m.fault, "problem": None}
+            for m in catalog.values()
         ])
 
 
