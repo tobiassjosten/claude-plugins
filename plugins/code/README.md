@@ -1,12 +1,12 @@
 # code
 
-How a project's code is designed and written, as **methods** — `ddd`, `hexagonal`, `solid`, `tdd` — that a repository opts into. It sits beside [`work`](../work/), which carries how a change gets from idea to the default branch, and [`docs`](../docs/), which carries how a project documents itself.
+How a project's code is designed and written, as **methods** — `ddd`, `hexagonal`, `solid` — that a repository opts into. It sits beside [`work`](../work/), which carries how a change gets from idea to the default branch, and [`docs`](../docs/), which carries how a project documents itself.
 
 A repository declares its methods in a committed file, for the plugin's hooks to put exactly those into every session and subagent there. No method is a skill, so a project that adopts none pays nothing for the plugin, not even a skill description in its listing.
 
 **The scope test** for anything added to this plugin: does it change how the code is designed or written? Tooling, release and workflow belong elsewhere.
 
-The method texts, the hooks that inject them and `/code:adopt`, which writes the declaration, are still to come; today the plugin holds the declaration, its schema and the `code-methods` command.
+The hooks that inject the methods and `/code:adopt`, which writes the declaration, are still to come; today the plugin holds the methods, the declaration, its schema and the `code-methods` command.
 
 ## Enabling it
 
@@ -20,7 +20,7 @@ Committed, so everyone working on the repository, in every worktree, shares it.
 {
   "$schema": "https://raw.githubusercontent.com/tobiassjosten/claude-plugins/main/plugins/code/schema/code-methods.schema.json",
   "version": 1,
-  "methods": ["ddd-go", "tdd"]
+  "methods": ["ddd", "solid"]
 }
 ```
 
@@ -34,7 +34,13 @@ The full rules are in [`schema/code-methods.schema.json`](schema/code-methods.sc
 
 ## Methods and variants
 
-A method is one file, `methods/<name>.md`. A **variant** builds on a base method and holds only the difference: it is named `<method>-<qualifier>` (`ddd-go`, `hexagonal-no-cqrs`) and names its base in its frontmatter:
+The plugin holds three methods:
+
+- `ddd` — domain-driven design: the business's language in the code, behaviour on the domain objects, aggregates, value objects, domain events and bounded contexts.
+- `hexagonal` — ports and adapters: a core free of infrastructure, ports the core owns, adapters at the edge wired at the composition root.
+- `solid` — the five SOLID principles, as heuristics for where a design will hurt under change.
+
+A method is one file, `methods/<name>.md`, written as directives with no introduction or background, since the hooks put it in full into every session and subagent of a repository that declares it. Each is at most 2,000 characters, which a test enforces: Claude Code caps a hook's `additionalContext` at 10,000 characters, which the methods a repository declares share with the hook's own lines. A **variant** builds on a base method and holds only the difference: it is named `<method>-<qualifier>` (`ddd-go`, `hexagonal-cqrs`) and names its base in its frontmatter:
 
 ```markdown
 ---
@@ -54,7 +60,7 @@ Both read the plugin's own `methods/`, or the directory `--methods-dir DIR` name
 ## Development
 
 ```sh
-(cd plugins/code/tests && python3 -m unittest discover)   # code-methods and variant resolution, against fixtures/
+(cd plugins/code/tests && python3 -m unittest discover)   # code-methods and variant resolution against fixtures/, and the plugin's own methods
 ```
 
 `make check` at the root runs it with the rest. The resolution of methods into injection order is `lib/codemethods/methods.py`, which the hooks will share with the command.

@@ -17,7 +17,7 @@
     {
       "name": "code",
       "source": "./plugins/code",
-      "description": "How a project's code is designed and written — methods such as ddd, hexagonal, solid and tdd, which a repository declares in .claude/code-methods.json"
+      "description": "How a project's code is designed and written — methods such as ddd, hexagonal and solid, which a repository declares in .claude/code-methods.json"
     }
   ]
 }

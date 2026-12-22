@@ -1,5 +1,5 @@
 """bin/code-methods and the shared resolution of methods and their variants,
-against the fixture methods in fixtures/."""
+against the fixture methods in fixtures/, and the plugin's own methods."""
 
 import json
 import os
@@ -117,9 +117,6 @@ class ListTest(unittest.TestCase):
             {"name": m.name, "base": m.base, "fault": m.fault}
             for m in methods.available(methods.DEFAULT_DIR).values()
         ])
-
-    def test_the_plugins_own_methods_have_no_problems(self):
-        self.assertEqual(methods.problems(methods.available(methods.DEFAULT_DIR)), [])
 
 
 class ValidateTest(unittest.TestCase):
@@ -373,6 +370,36 @@ class CatalogFaultTest(unittest.TestCase):
 
     def test_missing_directory_is_empty(self):
         self.assertEqual(methods.available("/nonexistent/methods"), {})
+
+
+class PluginMethodsTest(unittest.TestCase):
+    """The plugin's own methods, which the hooks inject in full."""
+
+    # Each method is sized so that several fit in one hook's additionalContext,
+    # which Claude Code caps at 10,000 characters (README.md).
+    LIMIT = 2000
+
+    def test_the_plugin_holds_its_methods(self):
+        self.assertEqual(list(methods.available(methods.DEFAULT_DIR)),
+                         ["ddd", "hexagonal", "solid"])
+
+    def test_the_plugins_own_methods_have_no_problems(self):
+        self.assertEqual(methods.problems(methods.available(methods.DEFAULT_DIR)), [])
+
+    def test_no_method_is_over_the_limit(self):
+        for path in sorted(Path(methods.DEFAULT_DIR).glob("*.md")):
+            size = len(path.read_text(encoding="utf-8"))
+            with self.subTest(path.name):
+                self.assertLessEqual(
+                    size, self.LIMIT,
+                    f"{path.name} is {size} characters, over {self.LIMIT}")
+
+    def test_a_declaration_of_them_all_is_valid(self):
+        names = list(methods.available(methods.DEFAULT_DIR))
+        with Root(declared(*names)) as root:
+            code, out, _ = run("validate", "--root", root)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["valid"], True)
 
 
 if __name__ == "__main__":
