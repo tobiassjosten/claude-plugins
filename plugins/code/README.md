@@ -6,11 +6,11 @@ A repository declares its methods in a committed file, for the plugin's hooks to
 
 **The scope test** for anything added to this plugin: does it change how the code is designed or written? Tooling, release and workflow belong elsewhere.
 
-`/code:adopt`, which writes the declaration, is still to come; today the plugin holds the methods, the declaration, its schema, the hooks that inject what it declares and the `code-methods` command.
+The plugin holds the methods, the declaration, its schema, the hooks that inject what it declares, the `code-methods` command and `/code:adopt`, which writes the declaration. `/code:adopt` is invoked by the user only, so it adds nothing to Claude's skill listing either.
 
 ## Enabling it
 
-Enable `code@tobiassjosten` per project in its `.claude/settings.json`, or user-wide (`enabledPlugins` in `~/.claude/settings.json`); see the [marketplace README](../../README.md#install). Either way, a project **opts in to methods** by committing its declaration, `.claude/code-methods.json`. Without one, the plugin does nothing there.
+Enable `code@tobiassjosten` per project in its `.claude/settings.json`, or user-wide (`enabledPlugins` in `~/.claude/settings.json`); see the [marketplace README](../../README.md#install). Either way, a project **opts in to methods** by committing its declaration, `.claude/code-methods.json`, which `/code:adopt` writes. Without one, the plugin does nothing there.
 
 ## The declaration: `.claude/code-methods.json`
 
@@ -50,6 +50,15 @@ base: ddd
 
 A declared variant brings its base with it, ahead of it, and each file comes once, however many declared variants share a base: `["ddd-go", "ddd-cqrs"]` resolves to `ddd`, `ddd-go`, `ddd-cqrs`. A variant whose base file is missing, or whose name does not start with `<base>-`, is a fault `code-methods validate` names.
 
+## `/code:adopt`
+
+Writes or updates the repository's declaration, at its git top level.
+
+- `/code:adopt ddd solid` adds the named methods and variants: an existing declaration keeps its methods in their order, with each new name appended, and a name already declared is skipped. A name the plugin does not hold, or that `code-methods list` gives a `problem`, is named, with the ones it can use, and nothing is written.
+- `/code:adopt` alone lists the methods and variants the plugin holds, and what the declaration holds now, and asks which to declare; the answer becomes the whole list.
+
+An existing declaration that `code-methods validate` faults is reported first: one whose faults lie outside its method names needs a hand edit, and `/code:adopt` alone rewrites a list that names a method the plugin cannot use. Either way it shows the resulting file and writes it only on approval. An update changes `methods` alone and keeps every other field as it stands; a new declaration gets `$schema`, `version` and `methods`. It then runs `code-methods validate`, and puts an update that fails it back as it was. The file is left for the user to commit.
+
 ## The hooks
 
 Both read the declaration from the repository Claude Code runs in — the hook input's `cwd`, else `CLAUDE_PROJECT_DIR`, raised to its git top level, the order `work`'s hooks use — and print nothing where there is none.
@@ -65,8 +74,8 @@ The logic is `lib/codemethods/inject.py`; `hooks/session_start.py` and `hooks/su
 
 ## Commands on PATH
 
-- `code-methods list` — every method and variant the plugin holds, as JSON: each with its `base` (`null` for a method that is no variant) and its `fault` (`null` unless the file cannot be used: a bad name, an unreadable file, bad frontmatter).
-- `code-methods validate` — checks the repository's `.claude/code-methods.json` against the schema and the methods: exits 0 with `{"valid": true, …}` on a valid one, and otherwise exits 2 naming each fault — no declaration, invalid JSON, a schema violation, an unknown method, a variant whose base is missing — as `work-item config validate` does. `--root DIR` names the repository; by default it is the git top level of the working directory, else the working directory.
+- `code-methods list` — every method and variant the plugin holds, as JSON: each with its `base` (`null` for a method that is no variant), its `fault` (`null` unless the file cannot be used: a bad name, an unreadable file, bad frontmatter) and its `problem` (`null` unless declaring it would fail `code-methods validate`: its fault, a base that is missing or cannot be used, or a variant not named for its base).
+- `code-methods validate` — checks the repository's `.claude/code-methods.json` against the schema and the methods: exits 0 with `{"valid": true, …}` on a valid one, and otherwise exits 2 naming each fault — no declaration, invalid JSON, a schema violation, an unknown method, a method whose file cannot be used, a variant whose base is missing or cannot be used, a variant not named for its base — as `work-item config validate` does. `--root DIR` names the repository; by default it is the git top level of the working directory, else the working directory.
 
 Both read the plugin's own `methods/`, or the directory `--methods-dir DIR` names, which must exist. `-h` prints the usage.
 
