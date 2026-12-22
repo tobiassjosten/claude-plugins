@@ -11,7 +11,6 @@ import json
 import os
 import shlex
 import sys
-from datetime import date
 
 from . import config as configmod
 from . import doctor, gitutil, marker, queue
@@ -130,8 +129,8 @@ def parser():
     pe.add_argument("--name")
     pe.add_argument("--done-when")
     pe.add_argument("--priority", type=int)
-    pe.add_argument("--start", help="YYYY-MM-DD")
-    pe.add_argument("--target", help="YYYY-MM-DD")
+    pe.add_argument("--start", help="YYYY-MM-DD; the method reads no project dates")
+    pe.add_argument("--target", help="YYYY-MM-DD; the method reads no project dates")
     pe.add_argument("--description-stdin", action="store_true")
     pm = psub.add_parser("move")
     pm.add_argument("id")
@@ -272,8 +271,7 @@ def _doctor(backend, cfg, tree, project):
             pass
         markers = marker.all_trees(tree)
     return doctor.run(
-        projects, items, markers, date.today(), setup=backend.setup_missing(),
-        timebox_days=cfg.method["timebox_days"],
+        projects, items, markers, setup=backend.setup_missing(),
         has_assignees="claim" in supported, mine=mine, this_tree=tree,
         # A source kept in the repository shows each tree its own branch's
         # items, so another tree's marker may name one this tree cannot see.

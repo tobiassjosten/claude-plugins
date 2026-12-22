@@ -1108,7 +1108,7 @@ query WorkItemMilestones($owner: String!, $repo: String!, $after: String) {
             else:
                 raise BackendError(f"more than {MAX_PAGES * PAGE} milestones; a read is refused "
                                    "rather than cut short. Delete finished milestones on GitHub.")
-            self._milestones = sorted(out, key=lambda m: ((m.get("dueOn") or "9999"), m["number"]))
+            self._milestones = sorted(out, key=lambda m: m["number"])
         return self._milestones
 
     def _project(self, node, order=0):

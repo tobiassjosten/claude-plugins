@@ -7,8 +7,6 @@ One markdown file in the repository, `TODO.md` by default (`todo.path`). The for
 
 ## Now: Billing export
 > Done when: an editor can download last month's invoices as CSV
-> Start: 2026-11-30
-> Target: 2026-12-07
 > Shared context for the project's tasks, as many `>` lines as it needs.
 
 T-2 Add the invoices query
@@ -33,7 +31,7 @@ A task's id is `<prefix>-<n>` (`todo.prefix`, default `T`), assigned by `work-it
 
 1. **What is a project?** A `## Now|Next|Later: <name>` section. Its id is the name's slug (`billing-export`).
 2. **Now, next and later?** The word before the colon in the heading. `work-item project move` rewrites it.
-3. **The done-when?** The section's `> Done when:` line. The other `>` lines before its first task are the project's description; `> Start:` and `> Target:` its dates.
+3. **The done-when?** The section's `> Done when:` line. The other `>` lines before its first task are the project's description; `> Start:` and `> Target:`, where a project still has them, its dates, which the method no longer reads.
 4. **Order and blockers?** Project priority is the order of the sections with the same status, top first — there is no priority field, so `--priority` is unsupported and sections are reordered by hand. Within a project, a task's `[blocked-by: T-2, T-4]` tag, of which the CLI lists only the tasks still in the file; among unblocked tasks, file order is age.
 5. **Ticking a box?** The `- [ ]` lines under a task are its description; `work-item tick` rewrites the line.
 6. **Claiming?** TODO.md has no claim state and no users. The tree's task marker **is** the whole claim: `work-item claim` and `work-item release` exit 3 with that `instead`: the skill binds the marker to claim, and clears it (or removes the tree) to release.

@@ -134,7 +134,10 @@ class SessionStartTest(unittest.TestCase):
         self.repo.configure("files")
         _, text = self.start()
         self.assertIn("always-on rules", text)
-        self.assertIn("one time box of 7 days", text)
+        self.assertIn("fits one time box of 7 days: a ceiling checked when it is shaped or "
+                      "promoted, not a duration", text)
+        for gone in ("overrun", "re-sliced", "setting the dates"):
+            self.assertNotIn(gone, text)
         self.assertIn(support.PLUGIN, text)  # {root} resolved to the plugin
         self.assertNotIn("{backend}", text)
         self.assertIn("Nothing is in flight for you", text)

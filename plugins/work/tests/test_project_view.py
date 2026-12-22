@@ -18,7 +18,6 @@ PROJECT_VIEW = os.path.join(support.PLUGIN, "bin", "project-view")
 REVIEW_STATE = os.path.join(support.PLUGIN, "bin", "review-state")
 REVIEW_DIFF = os.path.join(support.PLUGIN, "bin", "review-diff")
 
-TODAY = "2026-12-20"
 PROJECT = Project(id="p", name="Project view", status="now", target="2026-12-27",
                   url="https://example.test/p")
 
@@ -33,8 +32,8 @@ def mark(item_id, tree, gone=False, place=view.TASK_TREE, **extra):
                  "GIT_DIR": f"/git/{item_id}"}, **extra)
 
 
-def built(open_items, done=(), markers=(), reviews=None, project=PROJECT, today=TODAY, outside=None):
-    return view.build(project, list(open_items), list(done), list(markers), reviews or {}, today, outside)
+def built(open_items, done=(), markers=(), reviews=None, project=PROJECT, outside=None):
+    return view.build(project, list(open_items), list(done), list(markers), reviews or {}, outside)
 
 
 def section(result, key):
@@ -453,19 +452,25 @@ class BuildTest(unittest.TestCase):
         later = Project(id="p", name="P", status="later")
         self.assertNotIn("closing", built([], project=later))
 
-    def test_header_counts_done_and_flags_a_passed_target(self):
+    def test_header_counts_done_and_shows_no_dates(self):
         result = built([item("A-1", "todo")], done=[item("A-2", "done"), item("A-3", "canceled")])
-        self.assertEqual((result["done"], result["total"], result["target_passed"]), (1, 2, False))
-        self.assertIn("1 of 2 done · target 2026-12-27", view.render(result))
-        self.assertTrue(built([], today="2026-12-28")["target_passed"])
-        self.assertIn("(passed)", view.render(built([], today="2026-12-28")))
+        self.assertEqual((result["done"], result["total"]), (1, 2))
+        self.assertNotIn("target_passed", result)
+        self.assertNotIn("target", result["project"])
+        text = view.render(result)
+        self.assertIn("1 of 2 done\n", text + "\n")
+        self.assertNotIn("target", text)
+        self.assertNotIn("2026-12-27", text)
 
-    def test_a_datetime_target_is_compared_by_its_date(self):
-        project = Project(id="p", name="P", status="now", target="2026-12-27T00:00:00Z")
-        result = built([], project=project, today="2026-12-27")
-        self.assertFalse(result["target_passed"])
-        self.assertIn("target 2026-12-27", view.render(result))
-        self.assertNotIn("(passed)", view.render(result))
+    def test_header_shows_the_done_when(self):
+        project = Project(id="p", name="P", status="now", target="2026-12-27",
+                          done_when="an editor can\nexport `CSV`")
+        result = built([], project=project)
+        self.assertEqual(result["project"]["done_when"], "an editor can\nexport `CSV`")
+        head = view.render(result).splitlines()[0]
+        self.assertEqual(head, "**P** — 0 of 0 done · done when: an editor can export \\`CSV\\`")
+        self.assertNotIn("done_when", built([], project=Project(id="p", name="P", status="now",
+                                                                   done_when="  "))["project"])
 
     def test_a_project_not_now_shows_its_status(self):
         project = Project(id="p", name="P", status="next", path="work/projects/p.md")
@@ -610,7 +615,7 @@ class GatherTest(unittest.TestCase):
         repo = support.Repo()
         try:
             with hermetic():
-                result = view.gather(repo.main, CrossRepoBackend(), "p", today=TODAY)
+                result = view.gather(repo.main, CrossRepoBackend(), "p")
         finally:
             repo.cleanup()
         self.assertEqual(section(result, "upcoming")[0]["blocked_by"], [{"id": "other/repo#7"}])
@@ -621,7 +626,7 @@ class GatherTest(unittest.TestCase):
         repo = support.Repo()
         try:
             with hermetic():
-                result = view.gather(repo.main, backend, "p", today=TODAY)
+                result = view.gather(repo.main, backend, "p")
         finally:
             repo.cleanup()
         self.assertEqual(section(result, "upcoming")[0]["blocked_by"], [{"id": "other/repo#7"}])

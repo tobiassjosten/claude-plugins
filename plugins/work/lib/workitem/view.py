@@ -19,7 +19,6 @@ import re
 import shlex
 import subprocess
 import sys
-from datetime import date
 
 from . import gitutil, marker
 from .backends import for_config
@@ -305,12 +304,12 @@ def _finish(skill, item_id, tree, place):
     return {"command": f"/work:{skill}", "run_in": tree}
 
 
-def build(project, open_items, done_items, markers, reviews, today, outside=None):
+def build(project, open_items, done_items, markers, reviews, outside=None):
     """The view as a dict. `open_items` and `done_items` are the project's
     (done_items: done and canceled), `markers` every tree's marker as
     marker.all_trees gives them with TREE, GONE, LOCKED, HELD and PLACE added,
-    `reviews` a review state per tree path, `today` an ISO date, and
-    `outside` the open items outside the project that block one in it."""
+    `reviews` a review state per tree path, and `outside` the open items outside
+    the project that block one in it."""
     open_ids = {i.id.lower(): i for i in open_items}
     closed_ids = {i.id.lower(): i for i in done_items}
     known = dict({k.lower(): v for k, v in (outside or {}).items()}, **open_ids)
@@ -406,17 +405,15 @@ def build(project, open_items, done_items, markers, reviews, today, outside=None
     sections["upcoming"].sort(key=lambda e: "blocked_by" in e)
     sections["stale"] = stale
 
-    target = (project.target or "")[:10]
     done = sum(1 for i in done_items if i.state == "done")
     head = {"id": project.id, "name": project.name, "status": project.status}
     head.update(_where(project))
-    if target:
-        head["target"] = target
+    if (project.done_when or "").strip():
+        head["done_when"] = project.done_when.strip()
     out = {
         "project": head,
         "done": done,
         "total": len(open_items) + done,
-        "target_passed": bool(target) and target < today,
         "sections": [{"key": key, "title": title, "entries": sections[key]}
                      for key, title in SECTIONS if sections[key]],
     }
@@ -435,8 +432,8 @@ def render(view, main=None):
             f"{view['done']} of {view['total']} done")
     if p.get("status") and p["status"] != "now":
         head += f" · {_md(p['status'])}"
-    if p.get("target"):
-        head += f" · target {_md(p['target'])}" + (" (passed)" if view["target_passed"] else "")
+    if p.get("done_when"):
+        head += f" · done when: {_md(p['done_when'])}"
     lines = [head]
     closing = view.get("closing")
     if closing:
@@ -564,7 +561,7 @@ def _resolve(backend, tree, arg, markers):
     raise Usage("no tree here holds a project's item, and no project is now: name one")
 
 
-def gather(tree, backend, arg=None, today=None, item_id=None):
+def gather(tree, backend, arg=None, item_id=None):
     """The view of the project named by `arg`, inferred without one, or, with
     `item_id`, of that item's project: None when the item is in no project, so
     a finishing skill shows nothing for work outside one. A resolved item still
@@ -596,8 +593,7 @@ def gather(tree, backend, arg=None, today=None, item_id=None):
     for m in markers:
         if m["TREE"] and not m["GONE"] and m.get("ID", "").lower() in in_flight:
             reviews[m["TREE"]] = review_state(m["TREE"])
-    return build(project, open_items, done_items, markers, reviews,
-                 today or date.today().isoformat(), outside)
+    return build(project, open_items, done_items, markers, reviews, outside)
 
 
 def parser():

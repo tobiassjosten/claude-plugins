@@ -14,13 +14,13 @@ Each rule is marked **fixed** (part of the method; a project that wants it other
 
 ### A project is a finite bet
 
-**Fixed.** A project is one finite piece of work with a **done-when**, the outcome that makes it finished, and it must fit in **one time box**. A project of a single item is fine. A topic that never ends ("articles", "the guide", "performance") is not a project: it is the source projects are cut from. A project is finished, not filed into.
+**Fixed.** A project is one finite piece of work with a **done-when**, the outcome that makes it finished, and its scope must fit in **one time box**. The time box is a ceiling, not a duration: it is checked when a project is shaped and again when it is promoted, and a project that needs less is fine. A project of a single item is fine. A topic that never ends ("articles", "the guide", "performance") is not a project: it is the source projects are cut from. A project is finished, not filed into.
 
 **Tunable: the time box** (`method.timebox_days`, default 7). It is the only size measure, so there is no estimate to agree: a project either fits or is sliced. Work too big for one time box becomes several projects, each with its own done-when, ordered by blocked-by between their items.
 
-**Fixed.** A project that overruns is **re-sliced, not extended**: what is left becomes a new project or goes back to the pool. An item already in progress or in review always stays in a project.
+**Fixed.** A project carries no calendar dates: no start, no target, no deadline. Dates a source already holds are left as they are and read by nothing in the method. An item already in progress or in review always stays in a project.
 
-*Why.* A board grouped by topic, goal and parent at once ended up with overlapping groupings that never moved through their statuses: they described areas rather than what was happening, and could not answer "what is being worked on now, and what comes next". A finite project with a fixed cap answers both, and makes the size question binary instead of an estimate to argue over.
+*Why.* A board grouped by topic, goal and parent at once ended up with overlapping groupings that never moved through their statuses: they described areas rather than what was happening, and could not answer "what is being worked on now, and what comes next". A finite project with a cap on its scope answers both, and makes the size question binary instead of an estimate to argue over. The cap is on scope rather than time because a target date is a guess at duration that reads as a deadline, and implies every project lasts exactly the time box; checking the fit when the scope is decided keeps the bet small without one.
 
 ### Project status is the roadmap
 
@@ -28,7 +28,7 @@ Each rule is marked **fixed** (part of the method; a project that wants it other
 
 | Status | Meaning |
 |---|---|
-| **now** | Being worked, with a start date and a target date one time box later. |
+| **now** | Being worked. |
 | **next** | Shaped and ordered; the next to be promoted. |
 | **later** | Kept in view, not promised; may be re-cut before it starts. |
 | **done** | Its done-when is met and checked with the user. |
@@ -48,7 +48,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 **Fixed.** An effort of several items is **one project**: its description holds what the items share (the context, the constraints, the non-goals, the decisions) and its done-when, and its items name the project rather than copying it. No parent item with children is filed, and no item is ever both worked and a container.
 
-*Why.* A parent item is a small project with weaker tooling — no status, no dates, no place on the roadmap — and filing both duplicates what a project already is. Where a source has no project entity of its own, its mapping says what plays one.
+*Why.* A parent item is a small project with weaker tooling — no status, no done-when, no place on the roadmap — and filing both duplicates what a project already is. Where a source has no project entity of its own, its mapping says what plays one.
 
 ### Order
 
@@ -66,12 +66,13 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 ### Promotion to now
 
-**Fixed.** Claude proposes a few candidates with reasons (`/work:groom`'s roadmap job); the user decides. There is no fixed number of now projects: a project is promoted only when it can start this time box alongside the others without waiting on them. Promoting one takes four steps:
+**Fixed.** Claude proposes a few candidates with reasons (`/work:groom`'s roadmap job); the user decides. There is no fixed number of now projects: a project is promoted only when it can start now alongside the others without waiting on them. Promoting one takes three steps:
 
 1. **Re-read its items** against the code as it is now, and re-slice any that no longer fit. An old item's description is a lead, not a plan.
 2. **Check that it fits** the time box; slice the project if not.
 3. **Run the overlap check** against the other now projects: list the code each will change. Where two would change the same templates, tables or packages, put a blocked-by between the **specific items** that collide — not between the whole projects — so the rest of both still runs in parallel, one tree each.
-4. **Set the dates** (start today, target one time box later) and move its ready backlog items to todo; one already in progress or in review keeps its state.
+
+Then move it to now and its ready backlog items to todo; one already in progress or in review keeps its state. Promotion sets no dates.
 
 *Why the overlap check is per item.* Serialising whole projects that touch the same code idles a project for one shared file; one blocked-by between two items costs one relation. The check exists because several sessions work in parallel, one tree each.
 
@@ -87,7 +88,7 @@ Later is not a commitment: its items may end up in differently cut projects. Nex
 
 ### Checking the board
 
-`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example an item queued or worked outside a project, a placeholder out of the backlog, a now project without dates, past its target or longer than the time box, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. It also reports what the tracker itself lacks for the binding, such as a state label or a board's status option the binding names; `work-item prepare` creates what the backend can create safely and says how to add the rest. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
+`work-item doctor` reads the whole board and reports where it breaks this method's fixed rules and the Definition of Ready, for example an item queued or worked outside a project, a placeholder out of the backlog, a project with no done-when, a closed project still holding items, and task markers that name no open item or a tree that is gone. It also reports what the tracker itself lacks for the binding, such as a state label or a board's status option the binding names; `work-item prepare` creates what the backend can create safely and says how to add the rest. Each finding carries its fix, as a command or as the decision a person makes first. It changes nothing itself.
 
 ## The item
 

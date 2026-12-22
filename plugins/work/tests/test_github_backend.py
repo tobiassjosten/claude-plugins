@@ -550,14 +550,26 @@ class ProjectTest(GithubCase):
         self.fake.add_milestone("1")
         self.assertEqual(self.ok("project", "get", "1")["name"], "Alpha")
 
-    def test_unprioritised_projects_follow_their_due_dates(self):
-        late = self.fake.add_milestone("Late", "Status: now\n", due="2026-12-20T08:00:00Z")
+    def test_unprioritised_projects_follow_their_numbers_not_due_dates(self):
+        self.fake.milestones_newest_first = True
+        first = self.fake.add_milestone("First", "Status: now\n", due="2026-12-20T08:00:00Z")
+        undated = self.fake.add_milestone("Undated", "Status: now\n")
         soon = self.fake.add_milestone("Soon", "Status: now\n", due="2026-12-10T08:00:00Z")
-        self.fake.add_issue("In late", "Todo", milestone=late)
+        self.fake.add_issue("In first", "Todo", milestone=first)
+        self.fake.add_issue("In undated", "Todo", milestone=undated)
         self.fake.add_issue("In soon", "Todo", milestone=soon)
-        self.assertEqual([p["name"] for p in self.ok("project", "list")], ["Soon", "Late"])
+        self.assertEqual([p["name"] for p in self.ok("project", "list")],
+                         ["First", "Undated", "Soon"])
         self.assertEqual([r["item"]["title"] for r in self.ok("queue")["ready"]],
-                         ["In soon", "In late"])
+                         ["In first", "In undated", "In soon"])
+
+    def test_a_start_line_left_in_the_header_still_reads(self):
+        self.fake.add_milestone("Dated", "Status: now\nStart: 2026-12-14\nDone when: it ships\n\n"
+                                "Context.", due="2026-12-21T12:00:00Z")
+        project = self.ok("project", "get", "Dated")
+        self.assertEqual((project["status"], project["start"], project["target"],
+                          project["done_when"], project["description"]),
+                         ("now", "2026-12-14", "2026-12-21", "it ships", "Context."))
 
     def test_an_unknown_project(self):
         self.assertIn("no milestone", self.fails(errors.NOT_FOUND, "project", "get", "9")["message"])

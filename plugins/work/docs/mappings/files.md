@@ -35,8 +35,6 @@ name: Billing export
 status: now
 priority: 1
 done_when: an editor can download last month's invoices as CSV
-start: 2026-11-30
-target: 2026-12-07
 ---
 Shared context, constraints and non-goals for the project's items.
 ```

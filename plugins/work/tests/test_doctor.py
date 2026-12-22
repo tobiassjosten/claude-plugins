@@ -4,7 +4,6 @@ import shutil
 import unittest
 from types import SimpleNamespace
 from unittest import mock
-from datetime import date, timedelta
 
 import support
 from test_gates import hermetic
@@ -12,13 +11,10 @@ from test_linear_backend import LinearCase
 from workitem import cli, doctor, errors, marker
 from workitem.model import Item, Project
 
-TODAY = date(2026, 12, 5)
 READY = "## Context\nwhy\n\n## Acceptance Criteria\n- [ ] a\n\n## Definition of Done\n- [ ] b\n"
 
 
 def now(pid="p", **kw):
-    kw.setdefault("start", "2026-12-01")
-    kw.setdefault("target", "2026-12-08")
     kw.setdefault("done_when", "it ships")
     return Project(id=pid, name=pid.upper(), status="now", **kw)
 
@@ -30,7 +26,7 @@ def item(iid, state="todo", project="p", **kw):
 
 def check(projects, items, markers=(), mine=frozenset(), has_assignees=True, hierarchy=True,
           **kw):
-    return doctor.run(projects, items, list(markers), TODAY, timebox_days=7,
+    return doctor.run(projects, items, list(markers),
                       has_assignees=has_assignees, mine=mine, hierarchy=hierarchy, **kw)
 
 
@@ -232,26 +228,15 @@ class ProjectChecksTest(unittest.TestCase):
         self.assertEqual(found(check(projects, [item("A-1")]), "no-done-when"),
                          [("no-done-when", "p")])
 
-    def test_now_undated(self):
-        result = check([now(start=None), now("q", target="soon"), now("r", start=None, target=None)],
+    def test_dates_are_not_checked(self):
+        # The time box caps scope only: undated, long and overrun now projects
+        # are all fine, and dates left on a project still read cleanly.
+        for check_name in ("now-undated", "now-overrun", "now-too-long"):
+            self.assertNotIn(check_name, doctor.CHECKS)
+        result = check([now(), now("q", target="soon"),
+                        now("r", start="2026-01-01", target="2026-02-28")],
                        [item("A-1"), item("B-1", project="q"), item("C-1", project="r")])
-        self.assertEqual(found(result, "now-undated"),
-                         [("now-undated", "p"), ("now-undated", "q"), ("now-undated", "r")])
-        self.assertEqual([f["message"] for f in result["findings"] if f["check"] == "now-undated"],
-                         ["now with no start date",
-                          "now with a target date `soon` that is not YYYY-MM-DD",
-                          "now with no start date and no target date"])
-
-    def test_now_overrun(self):
-        result = check([now(target="2026-12-04"), now("q", start="2026-11-28", target="2026-12-05")],
-                       [item("A-1"), item("B-1", project="q")])
-        self.assertEqual(found(result, "now-overrun"), [("now-overrun", "p")])
-
-    def test_now_too_long(self):
-        result = check([now(start="2026-12-01", target="2026-12-09"),
-                        now("q", start="2026-12-01T00:00:00Z", target="2026-12-08")],
-                       [item("A-1"), item("B-1", project="q")])
-        self.assertEqual(found(result, "now-too-long"), [("now-too-long", "p")])
+        self.assertEqual(found(result), [])
 
     def test_now_finished(self):
         result = check([now(), now("q")], [item("A-1")])
@@ -406,7 +391,6 @@ class FilesCliTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(("todo-not-ready", "W-1"), found(out))
         self.assertIn(("no-done-when", "p"), found(out))
-        self.assertIn(("now-undated", "p"), found(out))
         # A board of files has no parent items or labels to find.
         self.assertEqual(out["skipped"], {c: "this backend has no parent items or labels"
                                           for c in ("parent-item", "labels-off")})
@@ -431,9 +415,7 @@ class FilesCliTest(unittest.TestCase):
                       "  rule: method.md § A project is a finite bet\n  fix: decide:", out)
 
     def test_text_output_of_a_clean_board_and_a_command_fix(self):
-        today = date.today()
-        support.cli(self.tree, "project", "edit", "p", "--done-when", "x",
-                    "--start", today.isoformat(), "--target", (today + timedelta(7)).isoformat())
+        support.cli(self.tree, "project", "edit", "p", "--done-when", "x")
         support.cli(self.tree, "create", "--title", "Ready", "--project", "P", "--state", "todo",
                     "--description-stdin", stdin=READY)
         code, out = support.cli(self.tree, "--format", "text", "doctor", "--project", "P")
@@ -496,7 +478,6 @@ class LinearCliTest(LinearCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(found(out, "in-flight-unbound"), [("in-flight-unbound", "ENG-1")])
         self.assertIn("parent-item", out["checked"])
-        self.assertEqual([c for c, _ in found(out, "now-undated")], ["now-undated"])
         self.assertTrue(out["findings"][0]["subject"]["url"].startswith("https://"))
         self.assertEqual(out["notes"], {})
 

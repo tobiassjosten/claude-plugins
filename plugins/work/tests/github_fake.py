@@ -80,6 +80,9 @@ class FakeGitHub:
         self.refuse = set()
         self.close_sets_done = False
         self.status_field = True
+        # Milestones come back newest first when set, as GitHub may return
+        # them in any order the query does not fix.
+        self.milestones_newest_first = False
 
     # -- seeding --------------------------------------------------------------
 
@@ -238,7 +241,10 @@ class FakeGitHub:
 
         def milestones(a):
             assert a.get("states") == ["OPEN", "CLOSED"], a
-            return connection(list(self.milestones.values()), a, allowed=("states",))
+            nodes = list(self.milestones.values())
+            if self.milestones_newest_first:
+                nodes.reverse()
+            return connection(nodes, a, allowed=("states",))
 
         return dict(self.repository, issue=issue, issues=self._issues, milestones=milestones,
                     labels=lambda a: connection(list(self.labels.values()), a))

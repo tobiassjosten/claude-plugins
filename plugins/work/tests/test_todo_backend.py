@@ -199,6 +199,16 @@ class TodoTest(unittest.TestCase):
         self.assertEqual(project["done_when"], "invoices download as CSV")
         self.assertEqual(project["description"], "Shared context line.")
 
+    def test_dates_left_on_a_project_stay_fields(self):
+        self.repo.write(self.tree, "TODO.md", EXISTING.replace(
+            "> Done when: invoices download as CSV\n",
+            "> Done when: invoices download as CSV\n> Start: 2026-11-30\n> Target: 2026-12-07\n"))
+        _, project = cli(self.tree, "project", "get", "billing-export")
+        self.assertEqual((project["start"], project["target"], project["done_when"],
+                          project["description"]),
+                         ("2026-11-30", "2026-12-07", "invoices download as CSV",
+                          "Shared context line."))
+
     def test_project_lifecycle(self):
         code, project = cli(self.tree, "project", "create", "--name", "Onboarding", "--status", "next",
                             "--done-when", "a new editor can log in", "--description-stdin", stdin="Why.\n")

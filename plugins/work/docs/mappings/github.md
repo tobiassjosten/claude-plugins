@@ -45,7 +45,6 @@ With labels (`states` optional):
    ```
    Status: now
    Priority: 1
-   Start: 2026-12-14
    Done when: an editor can download last month's invoices as CSV
 
    Shared context, constraints and non-goals.
@@ -54,7 +53,7 @@ With labels (`states` optional):
    `Status` is `later`, `next`, `now`, `done` or `dropped`. `done` and `dropped` close the milestone, and the others open it. An open milestone with no `Status` reads as `later`, and a closed one as `done` unless its `Status` says `dropped`.
 3. **The done-when?** The header's `Done when:` line, so it is one line. The rest of the description is the project's content.
 4. **Order and blockers?**
-   - **Across projects:** the header's `Priority`, 1 first. A milestone without one sorts last, then by due date.
+   - **Across projects:** the header's `Priority`, 1 first. A milestone without one sorts last, by milestone number; a due date plays no part.
    - **Within a project:** GitHub's issue dependencies ("blocked by"). `work-item link` adds or removes one. An issue lists only its open blockers, in any repository.
    - **Age:** the issue's creation time.
 5. **Ticking a box?** The `- [ ]` lines in the issue's body. `work-item tick` rewrites the body and reads it back.

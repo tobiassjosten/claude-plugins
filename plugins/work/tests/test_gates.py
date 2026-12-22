@@ -202,8 +202,7 @@ class PlanGateTest(unittest.TestCase):
                     f"--title '{title}'` in its tree.\n3. Implement.\n4. `/work:polish`.\n"
                     f"5. Tick, summarise, `work-item move {iid} in_review`.\n\n")
         text = ("# Wave for P\n\nTwo items, one tree each, in parallel through /work:polish.\n\n"
-                "Promotion: `work-item project edit p --start 2026-12-06 --target 2026-12-13`, "
-                "`work-item project move p now`.\n\n"
+                "Promotion: `work-item project move p now`.\n\n"
                 + section("W-1", "First") + section("W-2", "Second"))
         self.assertIsNone(self.plan(text))
         reason = self.plan(text.replace("task-marker set --source files --id W-2", "bind W-2"))[

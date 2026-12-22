@@ -50,7 +50,7 @@ Then its shape on the board:
 
 ### 6. Critique and place
 
-Build a board digest: the open projects (`work-item project list --status now,next,later`, then `project get` for each the drafts could belong to) with status, done-when, dates and items, and the items most related to the drafts (one `work-item list --query <term>` per term, as in § 2, or `--project`). Spawn the `work:scrum-master` agent (`subagent_type: "work:scrum-master"`) in **readiness mode**, passing every draft, the investigation findings, the digest, the time box and the project's own Definition of Ready criteria. It returns a verdict per draft, a readiness punch-list, a placement (an existing now, next or later project, a new one, or the pool), blocked-by edges and collisions with now projects, right-sizing, and docs and decision implications.
+Build a board digest: the open projects (`work-item project list --status now,next,later`, then `project get` for each the drafts could belong to) with status, done-when and items, and the items most related to the drafts (one `work-item list --query <term>` per term, as in § 2, or `--project`). Spawn the `work:scrum-master` agent (`subagent_type: "work:scrum-master"`) in **readiness mode**, passing every draft, the investigation findings, the digest, the time box and the project's own Definition of Ready criteria. It returns a verdict per draft, a readiness punch-list, a placement (an existing now, next or later project, a new one, or the pool), blocked-by edges and collisions with now projects, right-sizing, and docs and decision implications.
 
 ### 7. Resolve
 
@@ -58,7 +58,7 @@ Work through the punch-list: revise drafts, adjust placement and edges, merge or
 
 ### 8. Approve
 
-Present the set as one unit: every draft in full (for a split, the project first, then its items in order), the placement — each item's project, with the status any new project gets (**later** or **next**; a new project is never filed **now**, since promotion sets its dates and runs the overlap check — `method.md` § *Promotion to now*), each item's state (below), its blocked-by edges — and, where the source is in the repository, that the writes are uncommitted changes. Get the user's explicit go-ahead. Nothing is written before it.
+Present the set as one unit: every draft in full (for a split, the project first, then its items in order), the placement — each item's project, with the status any new project gets (**later** or **next**; a new project is never filed **now**, since promotion re-reads it against the code and runs the overlap check — `method.md` § *Promotion to now*), each item's state (below), its blocked-by edges — and, where the source is in the repository, that the writes are uncommitted changes. Get the user's explicit go-ahead. Nothing is written before it.
 
 ### 9. File
 

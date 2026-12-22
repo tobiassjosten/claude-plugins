@@ -16,7 +16,6 @@ files, to tell where a tree is and whether it is gone or locked.
 
 import os
 import shlex
-from datetime import date
 
 from . import marker
 from .checklist import headings
@@ -27,8 +26,7 @@ SECTIONS = ("Context", "Acceptance Criteria", "Definition of Done")
 ITEM_CHECKS = ("needs-project", "todo-outside-active", "placeholder-queued",
                "in-flight-outside-now", "todo-not-ready", "in-flight-unassigned",
                "state-conflict", "parent-item", "labels-off")
-PROJECT_CHECKS = ("no-done-when", "now-undated", "now-overrun", "now-too-long",
-                  "now-finished", "closed-with-open-items")
+PROJECT_CHECKS = ("no-done-when", "now-finished", "closed-with-open-items")
 MARKER_CHECKS = ("marker-stale", "marker-duplicate", "marker-gone-tree", "in-flight-unbound")
 SETUP_CHECKS = ("tracker-setup",)
 CHECKS = SETUP_CHECKS + ITEM_CHECKS + PROJECT_CHECKS + MARKER_CHECKS
@@ -45,9 +43,6 @@ RULES = {
     "parent-item": "method.md § One project per effort, never a parent item",
     "labels-off": "method.md § Project status is the roadmap",
     "no-done-when": "method.md § A project is a finite bet",
-    "now-undated": "method.md § Project status is the roadmap",
-    "now-overrun": "method.md § A project is a finite bet",
-    "now-too-long": "method.md § A project is a finite bet",
     "now-finished": "method.md § Working and closing a project",
     "closed-with-open-items": "method.md § Working and closing a project",
     "marker-stale": "method.md § Trees and the task marker",
@@ -85,16 +80,6 @@ def _command(*argv, where=None):
 
 def _decide(text):
     return {"decide": text}
-
-
-def _day(value):
-    """A YYYY-MM-DD date at the start of `value`, or None when it holds none."""
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
 
 
 def _unclaim(item_id, has_assignees, to):
@@ -225,7 +210,7 @@ def _parent_fix(item, children):
     return _decide(steps)
 
 
-def _project_findings(projects, items, today, timebox_days):
+def _project_findings(projects, items):
     out = []
     for project in projects:
         subject = _subject_project(project)
@@ -236,31 +221,11 @@ def _project_findings(projects, items, today, timebox_days):
                                 _decide(f"its outcome (`work-item project edit {project.id} "
                                         "--done-when <outcome>`)")))
 
-        if project.status == "now":
-            start, target = _day(project.start), _day(project.target)
-            if not start or not target:
-                problems = [f"no {n} date" if not raw else f"a {n} date `{raw}` that is not "
-                            "YYYY-MM-DD"
-                            for n, raw, d in (("start", project.start, start),
-                                              ("target", project.target, target)) if not d]
-                out.append(_finding("now-undated", subject, "now with " + " and ".join(problems),
-                                    _decide(f"the dates (`work-item project edit {project.id} "
-                                            "--start <YYYY-MM-DD> --target <YYYY-MM-DD>`)")))
-            if target and target < today:
-                out.append(_finding("now-overrun", subject,
-                                    f"its target {target.isoformat()} has passed",
-                                    _decide("re-slice it: what is left becomes a new project or "
-                                            "goes back to the pool")))
-            if start and target and (target - start).days > timebox_days:
-                out.append(_finding("now-too-long", subject,
-                                    f"{(target - start).days} days from start to target, over the "
-                                    f"{timebox_days}-day time box",
-                                    _decide("slice it into projects that each fit the time box")))
-            if not members:
-                out.append(_finding("now-finished", subject, "now with no open item left",
-                                    _decide("check its done-when with the user, then `work-item "
-                                            f"project move {project.id} done`, or file what "
-                                            "is missing")))
+        if project.status == "now" and not members:
+            out.append(_finding("now-finished", subject, "now with no open item left",
+                                _decide("check its done-when with the user, then `work-item "
+                                        f"project move {project.id} done`, or file what is "
+                                        "missing")))
 
         if project.status in ("done", "dropped") and members:
             ids = ", ".join(i.id for i in members)
@@ -343,7 +308,7 @@ def _setup_findings(setup):
     return out
 
 
-def run(projects, items, markers, today, timebox_days, has_assignees, mine,
+def run(projects, items, markers, has_assignees, mine,
         this_tree=None, check_other_trees=True, only_project=None, hierarchy=False,
         labels_allowed=False, setup=()):
     """{"findings": [...], "checked": [...], "skipped": {check: why},
@@ -388,7 +353,7 @@ def run(projects, items, markers, today, timebox_days, has_assignees, mine,
     findings = (_setup_findings(setup)
                 + _item_findings(items, projects, has_assignees, hierarchy=hierarchy,
                                  labels_allowed=labels_allowed, parents=only_project is None)
-                + _project_findings(projects, items, today, timebox_days))
+                + _project_findings(projects, items))
     if only_project is None:
         findings += _marker_findings(markers, items, mine, this_tree, check_other_trees)
     return {

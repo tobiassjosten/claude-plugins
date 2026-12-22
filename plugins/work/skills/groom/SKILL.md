@@ -1,5 +1,5 @@
 ---
-description: Groom the board — shape its projects (split catch-alls and oversized ones, shape new ones from the pool, re-slice stale items, add missing blocked-by, run the overlap check between now projects, enrich thin descriptions, cancel what no longer earns its place) and order the roadmap (promote next to now and later to next, close finished projects once their done-when is checked, re-slice overruns). The scrum-master agent proposes; you approve before anything is applied. Safe to run on a schedule. Tracker-neutral, through `work-item`.
+description: Groom the board — shape its projects (split catch-alls and oversized ones, shape new ones from the pool, re-slice stale items, add missing blocked-by, run the overlap check between now projects, enrich thin descriptions, cancel what no longer earns its place) and order the roadmap (promote next to now and later to next, close finished projects once their done-when is checked). The scrum-master agent proposes; you approve before anything is applied. Safe to run on a schedule. Tracker-neutral, through `work-item`.
 disable-model-invocation: true
 argument-hint: [shaping | roadmap | <project>]
 allowed-tools: AskUserQuestion, Bash(task-marker list), Bash(work-item config validate), Bash(work-item config show), Bash(work-item capabilities), Bash(work-item get:*), Bash(work-item list:*), Bash(work-item project get:*), Bash(work-item project list:*), Bash(work-item doctor:*)
@@ -25,7 +25,7 @@ An argument that is neither a scope nor a project is reported back, not guessed 
 
 **A. Shaping** — split catch-all projects (a topic rather than a finite bet) and oversized ones (longer than the time box) into projects that fit, each with a done-when; shape new projects from pool items that belong together; re-read stale items against the code and propose re-slicing them; add missing blocked-by; run the **overlap check** between the now projects and any proposed for now; enrich thin descriptions; note decisions that should become decision records; cancel items that no longer earn their place.
 
-**B. Roadmap** — propose which next projects to promote to **now** and which later ones to move to **next**, with the priority that orders them; close now projects whose items are all done, once their done-when is checked; move next projects no longer next back to later; flag now projects past their target date for re-slicing. There is no fixed number of now projects (`method.md` § *Promotion to now*).
+**B. Roadmap** — propose which next projects to promote to **now** and which later ones to move to **next**, with the priority that orders them; close now projects whose items are all done, once their done-when is checked; move next projects no longer next back to later. There is no fixed number of now projects (`method.md` § *Promotion to now*).
 
 ## Steps
 
@@ -35,14 +35,14 @@ An argument that is neither a scope nor a project is reported back, not guessed 
 
 ### 1. Build a digest
 
-- **Projects** — `work-item project list --status now,next,later` (or the one project in scope), then `work-item project get <id>` for each: status, priority, dates, done-when, and a summary of a long description.
+- **Projects** — `work-item project list --status now,next,later` (or the one project in scope), then `work-item project get <id>` for each: status, priority, done-when, and a summary of a long description.
 - **Items** — `work-item list --state backlog,todo,in_progress,in_review` (with `--project` in a project scope): id, title, state, project, blocked-by, created date, assignee. Read an item in full (`work-item get`) only where the analysis needs its text — a candidate for re-slicing, enrichment or a new project — and summarize it.
-- **Breaches** — `work-item doctor` (`--project <id>` in a project scope): the board's breaches of the method's fixed rules, each with its fix, such as items queued outside a project, a placeholder out of the backlog, a now project without dates or past its target, a project without a done-when.
+- **Breaches** — `work-item doctor` (`--project <id>` in a project scope): the board's breaches of the method's fixed rules, each with its fix, such as items queued outside a project, a placeholder out of the backlog, a project without a done-when.
 - **In flight** — `task-marker list`: which items a tree on this machine is working.
 
 ### 2. Analyze
 
-Spawn the `work:scrum-master` agent (`subagent_type: "work:scrum-master"`) in **grooming mode**, with the digest, doctor's findings, the time box, today's date and the scope. It returns, grouped, **Shaping** and **Roadmap** proposals — each with its targets, the concrete change, a one-line reason and a confidence — and a **Top picks** shortlist. A promotion to now says how many projects are now already and names the overlap it was checked against.
+Spawn the `work:scrum-master` agent (`subagent_type: "work:scrum-master"`) in **grooming mode**, with the digest, doctor's findings, the time box and the scope. It returns, grouped, **Shaping** and **Roadmap** proposals — each with its targets, the concrete change, a one-line reason and a confidence — and a **Top picks** shortlist. A promotion to now says how many projects are now already and names the overlap it was checked against.
 
 ### 3. Present for approval
 
@@ -56,9 +56,9 @@ No change here touches the state of an in_progress or in_review item, or an item
 - **An item into an existing project** → `work-item edit <id> --project <project>`, its state as for a new project's items.
 - **An item back to the pool** (never a claimed item) → `work-item move <id> backlog`, then `work-item edit <id> --no-project` (a queued item is refused a move out of its project).
 - **A ready backlog item in a now or next project** (a placeholder filled in, say) → `work-item move <id> todo`.
-- **The source of a split, or a now project re-sliced after an overrun** → once its remaining items have moved, `work-item project comment <id>` naming the projects that replace it where the source has project comments, then `work-item project move <id> done` if its done-when holds, else `dropped`.
+- **The source of a split** → once its remaining items have moved, `work-item project comment <id>` naming the projects that replace it where the source has project comments, then `work-item project move <id> done` if its done-when holds, else `dropped`.
 - **Dependencies and overlap** → `work-item link <id> --blocked-by <blocker>`.
-- **Promotion to now** → `work-item project edit <id> --start <today> --target <today + time box>`, `work-item project edit <id> --priority <n>` where the source keeps a priority (on one that orders projects by hand, the user places it, and the summary says so), `work-item project move <id> now`, then each of its ready backlog items `move <id> todo`; a claimed item keeps its state, and a placeholder stays in backlog.
+- **Promotion to now** → `work-item project edit <id> --priority <n>` where the source keeps a priority (on one that orders projects by hand, the user places it, and the summary says so), `work-item project move <id> now`, then each of its ready backlog items `move <id> todo`; a claimed item keeps its state, and a placeholder stays in backlog.
 - **Promotion to next** → `work-item project edit <id> --priority <n>` where the source keeps a priority (as above), `work-item project move <id> next`, then its ready backlog items `move <id> todo`; a claimed item keeps its state.
 - **Next back to later** → `work-item project move <id> later`, then its todo items `move <id> backlog`; a claimed item keeps its state.
 - **A finished project**, its done-when checked with the user → `work-item project comment <id>` recording the check where the source has project comments, then `work-item project move <id> done`.
@@ -67,11 +67,11 @@ No change here touches the state of an in_progress or in_review item, or an item
 - **A cancellation** → `work-item comment <id>` with the reason where the source has comments, then `work-item move <id> canceled`.
 - **Decision candidates** → noted in the summary; drafting one is a file change, so it is work of its own.
 
-Dates are `YYYY-MM-DD`. A write that exits 3 is done the way its error's `instead` says. Any other failed write stops that proposal: report it, and go on with the next only where it does not depend on the failed one. `work-item move` reads the state back and exits 7 on a mismatch; report that as failed rather than retrying around it.
+A write that exits 3 is done the way its error's `instead` says. Any other failed write stops that proposal: report it, and go on with the next only where it does not depend on the failed one. `work-item move` reads the state back and exits 7 on a mismatch; report that as failed rather than retrying around it.
 
 ### 5. Summary
 
-What changed — each item and project by title linked to its `url` (or `path`), with its id beside it, and the change — what failed and what was not approved. Where the source is in the repository, say the writes are uncommitted changes in the working tree, for the user to commit or revert. End with the roadmap as it now stands: **now**, **next** and **later**, one line per project with its done-when and, for now, its target date.
+What changed — each item and project by title linked to its `url` (or `path`), with its id beside it, and the change — what failed and what was not approved. Where the source is in the repository, say the writes are uncommitted changes in the working tree, for the user to commit or revert. End with the roadmap as it now stands: **now**, **next** and **later**, one line per project with its done-when.
 
 ## Rules
 

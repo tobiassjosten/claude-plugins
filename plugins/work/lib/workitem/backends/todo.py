@@ -8,7 +8,6 @@ TODO.md stays readable by both:
 
     ## Now: Billing export
     > Done when: an editor can download last month's invoices as CSV
-    > Target: 2026-12-07
 
     T-3 Add the CSV endpoint [blocked-by: T-2]
     - [ ] Returns one row per invoice
