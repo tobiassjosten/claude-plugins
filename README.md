@@ -111,6 +111,10 @@ Checked on 2026-12-03, the same way, while the review commands were a plugin of 
 - A skill with **`user-invocable: false`** is still loaded through the Skill tool by its scoped name (`review:fanout`).
 - Skill **arguments count from zero**: the first is `$0`, `$1` the second (the docs say so; `/review:pr` passed an empty `$1` until it used `$0`). A failing `` !`…` `` command stops the skill with the command's error.
 
+Checked on 2026-12-16, from the docs (code.claude.com/docs/en/hooks) rather than a run:
+
+- A hook's **`additionalContext` is capped at 10,000 characters**. Past that, Claude Code saves the text to a file and shows Claude only its path and a 2,000-character preview, without asking it to read the file. The cap is per hook, so `code` keeps its own output under it, apart from `work`'s: whole methods up to the cap, and one line naming the rest.
+
 Checked on 2026-12-17, from the docs (code.claude.com/docs/en/skills) rather than a run:
 
 - The **skill listing cuts each skill's `description` and `when_to_use`**, combined, at 1,536 characters; nothing refuses a longer one. The settings reference names `skillListingMaxDescChars` (default `1536`) as the setting that changes the cap — read through a summary of that page, not verbatim. A skill with `disable-model-invocation: true` has no description in Claude's context at all; `check-names.py` holds it to the cap anyway, since the flag can be dropped.
