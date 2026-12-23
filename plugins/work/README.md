@@ -25,7 +25,7 @@ If the project's own `CLAUDE.md` states the method's rules (a task workflow, an 
 | `/work:adhoc <what>` | Put this tree in ad hoc mode (below). |
 | `/work:project [project]` | Show a project's work — ship next, in progress, waiting on you, upcoming, backlog, and stale task markers — each item with its tree, how its last review ended where it is in flight, and the command that moves it on where one does. Read-only. |
 | `/work:review` | Review everything not yet published, then fix the findings you pick, by class, and check the fixes. |
-| `/work:polish [N [M]] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review. Ends with the project view of the bound item's project. |
+| `/work:polish [N [M]] [review] [target]` | Review and fix every defect, round after round, until a round finds none or N rounds are spent; record convergence so `/work:ship` can skip its own review, or the defects left open, which the next run resumes from instead of a new full review (`review` forces one). Ends with the project view of the bound item's project. |
 | `/work:review-pr <ref>` | Review a GitHub pull request — `123`, `repo#123`, `owner/repo#123` or a URL — and optionally post the findings to it as a comment review (never an approval). |
 | `/work:verify` | Run the project's verification set (its stated checks, else its toolchain's standard ones) and report each check. |
 | `/work:commit` | Commit the outstanding changes as atomic commits in the project's message convention. Never pushes. |
@@ -106,7 +106,7 @@ On the Bash tool's PATH while the plugin is enabled. JSON out (`--format text` f
 
 - `task-marker` — the per-tree binding to one work item, at `$(git rev-parse --absolute-git-dir)/task.txt`: `set`, `rebind`, `get`, `check`, `clear`, `list`, `trees`.
 - `review-diff` — prepares a diff for review (`--tree` prints the working tree's snapshot hash, `--target` the publish target, `--from` the base auto mode reviews from, `--transient` history a push would carry unread).
-- `review-state` — reads and writes the review directory, its ledger and its round records.
+- `review-state` — reads and writes the review directory, its ledger, its round records and its leftover findings.
 - `push-runs` — finds the GitHub workflow runs a push started, and watches one.
 - `landing` — the landing lock that lets several `/work:ship` sessions land from their own trees one at a time through the one main checkout, held by the Claude session process (pid and start time) and taken over once that session is gone; it also runs the generic route's fast-forward and push, restoring a failed push to the recorded commit rather than `ORIG_HEAD`, and logs what landed so an overtaken ship's rebase does not spend its budget.
 - `rebase-onto` — rebases onto an `origin/` ref with rerere off and diff3 conflict markers, taking no other option: the one rebase `/work:ship` is allowed to start.
@@ -147,7 +147,7 @@ segment=$([ -x "$work_status" ] && "$work_status" --dir "$cwd")
 
 ## State
 
-Per tree, in `$(git rev-parse --absolute-git-dir)/`: the task marker (`task.txt`); in the main checkout, `dirty-notice`, the hash of the uncommitted set the Stop hook last reported, removed once the checkout is clean; and the review directory (`review/`) with the review runs, the **ledger** of settled, rejected and decided findings and convergence records, and the **round records** of every review of the change. The review directory belongs to one change: `/work:ship` deletes it after a push. Per repository, in the common git directory (`git rev-parse --git-common-dir`): the landing lock `landing.lock`, a symbolic link naming its holder, and `landings`, the log of the last 200 landings made under it. `review-state record` also appends each round to `~/.claude/review-rounds.log` (or `$REVIEW_ROUNDS_LOG`), which outlives the change.
+Per tree, in `$(git rev-parse --absolute-git-dir)/`: the task marker (`task.txt`); in the main checkout, `dirty-notice`, the hash of the uncommitted set the Stop hook last reported, removed once the checkout is clean; and the review directory (`review/`) with the review runs, the **ledger** of settled, rejected and decided findings and convergence records, and the **round records** of every review of the change, and the **leftover findings** a `/work:polish` run left open for the next one to resume from. The review directory belongs to one change: `/work:ship` deletes it after a push. Per repository, in the common git directory (`git rev-parse --git-common-dir`): the landing lock `landing.lock`, a symbolic link naming its holder, and `landings`, the log of the last 200 landings made under it. `review-state record` also appends each round to `~/.claude/review-rounds.log` (or `$REVIEW_ROUNDS_LOG`), which outlives the change.
 
 ## Hooks
 

@@ -347,6 +347,97 @@ assert_eq "0" "$run_status" "the worktree's clear exits 0"
 cd "$main_repo" || exit 1
 assert_eq "$settled" "$(cat .git/review/ledger.md)" "clearing a worktree's directory leaves the main checkout's alone"
 
+# --- leftover findings ----------------------------------------------------------------
+case_name="leftover"
+new_repo leftover
+h40=0123456789abcdef0123456789abcdef01234567
+h64=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+header="- leftover: tree=$h40 base=$h40 rounds=0 (2026-12-23T10:15Z)"
+record="$header
+- confirmed: a.sh:3 — the loop skips the last entry; fix: iterate to len.
+- judgement: b.md:9 — two valid wordings pulled both ways."
+run_lv() { out=$(printf '%s' "$1" | sh "$script" leave 2>&1); run_status=$?; }
+run leftover
+assert_eq "1" "$run_status" "leftover exits 1 with no record"
+run leftover extra
+assert_eq "2" "$run_status" "leftover takes no arguments"
+run_lv "$record"
+assert_eq "0" "$run_status" "leave accepts a header and findings"
+assert_eq "$record" "$out" "leave prints what it wrote"
+run leftover
+assert_eq "$repo/.git/review/leftover.md" "$out" "leftover prints the record's path"
+assert_eq "$record" "$(cat .git/review/leftover.md)" "the record is written as given"
+second="- leftover: tree=$h64 base=$h64 rounds=0 (2026-12-24T08:00Z)
+- unconfirmed: c.py:1 — delta check still reports it.
+- unverified: d.sh:2 — no verdict came back."
+run_lv "$second"
+assert_eq "0" "$run_status" "leave accepts 64-digit hashes and every finding kind"
+assert_eq "$second" "$(cat .git/review/leftover.md)" "a second leave replaces the first record"
+for bad in \
+	"- leftover: tree=$h40 base=$h40 rounds=0 (2026-12-23)
+- confirmed: a.sh:1 — gist." \
+	"- leftover: tree=abc base=$h40 rounds=0 (2026-12-23T10:15Z)
+- confirmed: a.sh:1 — gist." \
+	"- leftover: tree=$h40 base=abc rounds=0 (2026-12-23T10:15Z)
+- confirmed: a.sh:1 — gist." \
+	"- leftover: tree=$h40 base=$h40 (2026-12-23T10:15Z)
+- confirmed: a.sh:1 — no round count." \
+	"- leftover: tree=$h40 base=$h40 rounds=1 (2026-12-23T10:15Z)
+- confirmed: a.sh:1 — a count the round records do not hold." \
+	"$header
+- confirmed: " \
+	"- leftover: tree=$h40 base=$h40 rounds=0 (2026-12-23T10:15Z)
+- confirmed: a.sh:1 — gist.
+- preference: a.sh:2 — not a kind." \
+	"- leftover: tree=$h40 base=$h40 rounds=0 (2026-12-23T10:15Z)
+- confirmed: a.sh:1 — gist.
+
+- confirmed: a.sh:2 — after a blank line." \
+	"- confirmed: a.sh:1 — no header." \
+	"$header" \
+	"$header
+- confirmed: a.sh:1 — carriage return$(printf '\r')" \
+	""; do
+	run_lv "$bad"
+	assert_eq "2" "$run_status" "leave refuses a malformed record: $(printf '%s' "$bad" | tail -n 1)"
+done
+assert_eq "$second" "$(cat .git/review/leftover.md)" "a refused record leaves the earlier one in place"
+out=$(printf '%s' "$record" | sh "$script" leave extra 2>&1); run_status=$?
+assert_eq "2" "$run_status" "leave takes no arguments"
+assert_eq "$second" "$(cat .git/review/leftover.md)" "and writes nothing when given one"
+run_lv "$header
+- confirmed: a.sh:1 — gist.
+- nope"
+assert_contains "$out" "line 3" "a bad finding is reported by its line in the record"
+run_in "$settled"
+run_rec "$round_full"
+run_lv "$record"
+assert_eq "2" "$run_status" "leave refuses a round count the round records have since outgrown"
+assert_contains "$out" "rounds=0 is not the 1 round records" "and says what it found"
+run_lv "- leftover: tree=$h40 base=$h40 rounds=1 (2026-12-23T10:15Z)
+- confirmed: a.sh:3 — gist."
+assert_eq "0" "$run_status" "leave accepts the round records' current count"
+run forget
+assert_eq "0" "$run_status" "forget exits 0"
+assert_eq "removed $repo/.git/review/leftover.md" "$out" "forget names what it removed"
+assert_absent .git/review/leftover.md "forget removes the record"
+assert_eq "$settled" "$(cat .git/review/ledger.md)" "forget leaves the ledger alone"
+assert_eq "$round_full" "$(cat .git/review/rounds.md)" "forget leaves the round records alone"
+run forget
+assert_eq "0" "$run_status" "forget is idempotent"
+assert_contains "$out" "nothing to remove at" "and says there was nothing to remove"
+run forget extra
+assert_eq "2" "$run_status" "forget takes no arguments"
+run_lv "- leftover: tree=$h40 base=$h40 rounds=1 (2026-12-23T10:15Z)
+- confirmed: a.sh:3 — gist."
+assert_eq "0" "$run_status" "a record to clear is written"
+run clear
+assert_absent .git/review/leftover.md "clear removes the record with the directory"
+run_rec "- round: base=abc123 tree=def456 kind=resumed by=/polish defects=2 fix-written=0 rejected=0 defects-fixed=2 preferences=0 preferences-applied=0 (2026-12-23)"
+assert_eq "0" "$run_status" "record accepts kind=resumed"
+run_rec "- round: base=abc123 tree=def456 kind=other by=/polish defects=2 fix-written=0 rejected=0 defects-fixed=2 preferences=0 preferences-applied=0 (2026-12-23)"
+assert_eq "2" "$run_status" "record still refuses another kind"
+
 # --- a common dir that is not .git: the log names the work tree ---------------------
 case_name="separate-git-dir"
 git init -q -b main --separate-git-dir "$work/sep.git" "$work/sepwt"

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Locate, append to and delete the review directory, its ledger and its round records.
+# Locate, append to and delete the review directory, its ledger, its round records and
+# the findings a /work:polish run left open.
 # Shared by /work:review, /work:polish, /work:ship, /work:forge, /work:mill, /work:commit
 # and the review orchestration in the fanout skill, so every write to that directory
 # goes through one plain command. project-view reads the ledger and round records
@@ -15,31 +16,36 @@
 #                               onto <onto>
 #   review-state rounds         print the round records' path, if they exist
 #   review-state record         append round records read from stdin, one per line
+#   review-state leftover       print the leftover findings' path, if they exist
+#   review-state leave          replace the leftover findings with the record on stdin
+#   review-state forget         delete the leftover findings, printing their path
 #   review-state clear          delete the whole review directory, printing its path
 #   review-state -h, --help     print the usage and exit
 #
 # The directory is $(git rev-parse --absolute-git-dir)/review — the same root review-diff
 # writes its run directories under, computed the same way — with the ledger at
-# review/ledger.md (format and lifecycle: the fanout skill's § The review ledger) and the
-# round records at review/rounds.md (its § Round records). In a linked worktree that
-# resolves to <main>/.git/worktrees/<name>/review: inside the main checkout, so a
-# worktree-isolated Claude Code session may not touch it with Edit or Write, nor with a
-# shell command that nests `$(git ...)` inside another command — the harness's isolation
-# checks refuse both and cannot be configured to allow them. A plain `review-state
-# <command>` passes those checks, which is why the skills mutate this directory only
-# through here (and read it with a literal path this script printed), the same way the
-# task-marker command owns task.txt next to it.
+# review/ledger.md (format and lifecycle: the fanout skill's § The review ledger), the
+# round records at review/rounds.md (its § Round records) and the leftover findings at
+# review/leftover.md (its § Leftover findings). In a linked worktree that resolves to
+# <main>/.git/worktrees/<name>/review: inside the main checkout, so a worktree-isolated
+# Claude Code session may not touch it with Edit or Write, nor with a shell command
+# that nests `$(git ...)` inside another command — the harness's isolation checks
+# refuse both and cannot be configured to allow them. A plain `review-state <command>`
+# passes those checks, which is why the skills mutate this directory only through here
+# (and read it with a literal path this script printed), the same way the task-marker
+# command owns task.txt next to it.
 #
 # `record` also appends each record to a log outside the repository that outlives the
 # directory, $REVIEW_ROUNDS_LOG or ~/.claude/review-rounds.log, prefixed with the
 # repository and branch.
 #
 # Exit status: 0 success (including `clear` with nothing to remove, and -h/--help);
-# 1 the directory, ledger or round records do not exist (dir, ledger, rounds), or no work
-# tree; 2 bad usage (a `carry` base that is not a 40- or 64-digit hex object name, or an
-# onto that is not a ref name, included),
-# or an `append` or `record` line that is not well-formed — in which case nothing is
-# appended. `carry` with no ledger, or nothing to carry, exits 0 and prints nothing.
+# 1 the directory, ledger, round records or leftover findings do not exist (dir, ledger,
+# rounds, leftover), or no work tree; 2 bad usage (a `carry` base that is not a 40- or
+# 64-digit hex object name, or an onto that is not a ref name, included), or an `append`,
+# `record` or `leave` line that is not well-formed — in which case nothing is written.
+# `carry` with no ledger, or nothing to carry, exits 0 and prints nothing; `forget` with
+# nothing to delete exits 0.
 set -eu
 
 # Owner-only, matching review-diff, which creates this directory in the first place: the
@@ -58,6 +64,11 @@ usage() {
 	                      remote-tracking ref <onto> (origin/<branch>)
 	  rounds              print the round records' path, if they exist
 	  record              append round records from stdin (one "- round: ..." line each)
+	  leftover            print the leftover findings' path, if they exist
+	  leave               replace the leftover findings with the record on stdin (a
+	                      "- leftover: ..." header naming the round records' count,
+	                      then one "- <kind>: ..." line each)
+	  forget              delete the leftover findings
 	  clear               delete the whole review directory
 	  -h, --help          print this usage and exit
 	EOF
@@ -84,6 +95,7 @@ git rev-parse --show-toplevel >/dev/null 2>&1 ||
 root=$(git rev-parse --absolute-git-dir)/review
 ledger=$root/ledger.md
 rounds=$root/rounds.md
+leftover=$root/leftover.md
 
 cmd=${1:-}
 [ $# -gt 0 ] && shift
@@ -174,7 +186,7 @@ record)
 	# the reviewed material, so nothing in it can steer a later reader.
 	entries=$(cat)
 	[ -n "$entries" ] || die "no records on stdin"
-	bad=$(printf '%s\n' "$entries" | grep -Evn '^- round: base=[0-9a-f]+ tree=[0-9a-f]+ kind=(full|delta) by=/(polish|ship|review) defects=[0-9]+ fix-written=[0-9]+ rejected=[0-9]+ defects-fixed=[0-9]+ preferences=[0-9]+ preferences-applied=[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}\)$' | head -1)
+	bad=$(printf '%s\n' "$entries" | grep -Evn '^- round: base=[0-9a-f]+ tree=[0-9a-f]+ kind=(full|delta|resumed) by=/(polish|ship|review) defects=[0-9]+ fix-written=[0-9]+ rejected=[0-9]+ defects-fixed=[0-9]+ preferences=[0-9]+ preferences-applied=[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}\)$' | head -1)
 	[ -z "$bad" ] || die "not a round record (see the work plugin's fanout skill, § Round records), line $bad"
 	# The log is keyed by the main checkout's directory name, so a linked worktree's rounds
 	# land under the repository they belong to. A common dir that is not a .git directory
@@ -197,6 +209,66 @@ record)
 	printf '%s\n' "$entries"
 	;;
 
+leftover)
+	[ $# -eq 0 ] || die "leftover takes no arguments"
+	[ -f "$leftover" ] || die "no leftover findings ($leftover)" 1
+	printf '%s\n' "$leftover"
+	;;
+
+leave)
+	[ $# -eq 0 ] || die "leave takes no arguments; pass the record on stdin"
+	# Validated whole before anything is written, as in append, and then written whole in
+	# place of the earlier record: a run leaves one set of open findings, and the next
+	# run's set supersedes it rather than adding to it. The header ties the findings to
+	# the tree and base they were left on and to how many reviews the round records held
+	# then, which /work:polish matches before resuming from them: a review recorded
+	# since — /work:ship's gate, say, which leaves tree and base as they were — may have
+	# found what the record does not hold. The findings themselves are polish's own
+	# words, like ledger entries.
+	entries=$(cat)
+	[ -n "$entries" ] || die "no record on stdin"
+	case $entries in
+	*"$(printf '\r')"*) die "the record must not contain a carriage return" ;;
+	esac
+	printf '%s\n' "$entries" | head -1 |
+		grep -Eq '^- leftover: tree=([0-9a-f]{40}|[0-9a-f]{64}) base=([0-9a-f]{40}|[0-9a-f]{64}) rounds=[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z\)$' ||
+		die "not a leftover header (see the work plugin's fanout skill, § Leftover findings), line 1"
+	# The count is checked here rather than trusted, so a record can never claim to
+	# postdate a review it was written before.
+	count=0
+	[ -f "$rounds" ] && count=$(grep -c '' "$rounds")
+	given=$(printf '%s\n' "$entries" | head -1 | sed 's/.* rounds=\([0-9]*\) .*/\1/')
+	[ "$given" -eq "$count" ] ||
+		die "the header's rounds=$given is not the $count round records review-state rounds holds"
+	[ "$(printf '%s\n' "$entries" | wc -l)" -gt 1 ] ||
+		die "a leftover record needs at least one finding after its header"
+	# Numbered from the header, so a bad line reports by its line in the record.
+	bad=$(printf '%s\n' "$entries" | sed 1d | grep -Evn '^- (confirmed|unconfirmed|judgement|unverified): [^ ]' | head -1)
+	if [ -n "$bad" ]; then
+		n=$((${bad%%:*} + 1))
+		die "not a leftover finding (see the work plugin's fanout skill, § Leftover findings), line $n"
+	fi
+	mkdir -p "$root"
+	# Through a temporary file and a rename, so a reader never sees half a record.
+	tmp=$root/.leftover.$$
+	printf '%s\n' "$entries" >"$tmp"
+	mv -f "$tmp" "$leftover"
+	printf '%s\n' "$entries"
+	;;
+
+forget)
+	[ $# -eq 0 ] || die "forget takes no arguments"
+	# Idempotent, like clear: /work:polish calls it at the end of every run that
+	# completes its loop with no defect open, whether or not an earlier run left a
+	# record.
+	if [ -e "$leftover" ]; then
+		rm -f "$leftover"
+		printf 'removed %s\n' "$leftover"
+	else
+		printf 'nothing to remove at %s\n' "$leftover"
+	fi
+	;;
+
 clear)
 	[ $# -eq 0 ] || die "clear takes no arguments"
 	# Idempotent, like task-marker clear: /work:ship calls it after
@@ -214,6 +286,6 @@ clear)
 	;;
 
 *)
-	die "unknown command: $cmd (dir, ledger, append, carry, rounds, record, clear)"
+	die "unknown command: $cmd (dir, ledger, append, carry, rounds, record, leftover, leave, forget, clear)"
 	;;
 esac

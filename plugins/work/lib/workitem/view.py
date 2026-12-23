@@ -138,11 +138,14 @@ def parse_rounds(text, base):
 
 
 def open_defects(rounds):
-    """Defects the last full review and the delta checks after it left
-    neither fixed nor rejected: a clean delta check reads only the fixes, so
-    it does not close what its full review left open. A record from before
-    defects-fixed= existed cannot tell, so it counts none open."""
-    fulls = [i for i, r in enumerate(rounds or []) if r.get("kind") == "full"]
+    """Defects the last full or resumed round and the delta checks after it
+    left neither fixed nor rejected: a clean delta check reads only the fixes,
+    so it does not close what its round left open. A resumed round carries
+    every defect the run before it left open, so it starts the count as a full
+    review does. A record from before defects-fixed= existed cannot tell, so it
+    counts none open."""
+    fulls = [i for i, r in enumerate(rounds or [])
+             if r.get("kind") in ("full", "resumed")]
     total = 0
     for r in (rounds or [])[fulls[-1] if fulls else 0:]:
         if "defects-fixed" in r:

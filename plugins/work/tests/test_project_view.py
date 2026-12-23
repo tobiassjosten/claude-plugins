@@ -85,6 +85,11 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(count(rounds(3, 0, 1) + rounds(2, 0, 1, kind="delta")), 3)
         # An earlier full review's leftovers are read again by the next one.
         self.assertEqual(count(rounds(4) + rounds(1, 0, 1)), 0)
+        # A resumed round carries the earlier run's open defects and starts
+        # the count afresh, as a full review does.
+        self.assertEqual(count(rounds(4) + rounds(3, 0, 1, kind="resumed")), 2)
+        self.assertEqual(count(rounds(4) + rounds(2, 0, 2, kind="resumed")
+                               + rounds(1, 0, 0, kind="delta")), 1)
         # A record from before defects-fixed= existed cannot tell.
         self.assertEqual(view.open_defects([{"kind": "full", "defects": 4, "rejected": 0}]), 0)
         self.assertEqual(view.open_defects([]), 0)
