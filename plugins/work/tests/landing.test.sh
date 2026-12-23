@@ -43,7 +43,6 @@ setup() { # <name>
 	cd "$tmp/$1" || exit 1
 	git config user.email test@example.com
 	git config user.name Test
-	git checkout -q -b main
 	commit base.md base base
 	git push -q origin main
 }

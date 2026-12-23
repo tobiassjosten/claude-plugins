@@ -31,12 +31,11 @@ check() { # <expected> <actual> <what>
 # A clone of a fresh origin whose main ignores everything the cases create,
 # and, when $2 is given, lists it as .claude/workspace/disposable.
 setup() { # <name> [<disposable list>]
-	git init -q --bare "$tmp/$1.git"
+	git init -q --bare --initial-branch=main "$tmp/$1.git"
 	git clone -q "$tmp/$1.git" "$tmp/$1" 2>/dev/null
 	cd "$tmp/$1" || exit 1
 	git config user.email test@example.com
 	git config user.name Test
-	git checkout -q -b main
 	printf '%s\n' '.env*' notes.txt '.claude/bin/' '.claude/settings.local.json' \
 		'__pycache__/' .pytest_cache/ .mypy_cache/ .ruff_cache/ .DS_Store link \
 		mixed/ 'å*' >.gitignore

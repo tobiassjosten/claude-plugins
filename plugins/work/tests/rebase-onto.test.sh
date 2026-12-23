@@ -43,7 +43,6 @@ setup() { # <name> <clean|conflict>
 	git config user.email test@example.com
 	git config user.name Test
 	git config rerere.enabled true
-	git checkout -q -b main
 	commit seq.md v=3 base
 	git push -q origin main
 	commit seq.md v=4 upstream
