@@ -1,6 +1,6 @@
 {
   "name": "docs",
-  "version": "2",
+  "version": "3",
   "description": "How a project documents itself — small single-topic pages under docs/, listed in precise indexes, with thin CLAUDE.md files that link into them — carried as one standard the project points at rather than copies",
   "author": {
     "name": "Tobias Sjösten"
