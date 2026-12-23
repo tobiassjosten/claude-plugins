@@ -10,4 +10,11 @@
 
 ## Why this way
 
-<Only where the choice had real alternatives: what was rejected, and why. Delete this section otherwise.>
+<Only where a choice had real alternatives; delete this section otherwise. One `###` per decision where it records several; a single decision needs no heading.>
+
+### <The question decided, not its answer, e.g. "How unsupported formats are served">
+
+<The choice, in a sentence.>
+
+- <Rejected alternative>: <why not, in one line.>
+- <Former choice>: <why it was dropped, in one line.>

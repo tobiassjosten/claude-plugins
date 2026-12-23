@@ -29,7 +29,7 @@ Add another subdirectory only when at least two documents belong together and fi
 ## Pages
 
 - **One topic per page**, with a short kebab-case file name (`retries.md`, `report-statuses.md`). A page about authentication doesn't also cover billing: different tasks need them separately.
-- **Keep it short**: aim for about 50 lines of content, with about 75 as the limit. Paragraphs are single lines, so a page of long paragraphs can be too big at fewer lines; the real test is whether it covers one idea. A page approaching the limit gets split, which usually shows it was more than one topic.
+- **Keep it short**: aim for about 50 lines of content, with about 75 as the limit. Paragraphs are single lines, so a page of long paragraphs can be too big at fewer lines; the real test is whether it covers one idea. A page approaching the limit gets split, which usually shows it was more than one topic. The `## Why this way` section isn't counted (see *Why this way* below).
 - **Concept first, then this project.** Say what the idea is in general terms and why it exists, then how this project applies it, linking to the packages and files that implement it. Link to code instead of copying it; copies go stale.
 - **Link, never duplicate.** When pages relate, link them. A concrete value — a timeout, a threshold, a port, a schedule — lives in one place: where the code or config defines it, ideally as a named constant, or else the one canonical page that owns it, for a value no code holds. Every other page names it ("the upload size limit") and links to that place. The test: a page stating a value that could fall out of sync with the code or infrastructure should not hold the value, but point at whatever does.
 - **Conventions are documented for their reason.** Write down a rule a newcomer could not infer from the code, and why it exists. Don't restate what a linter or the type system already enforces.
@@ -38,7 +38,11 @@ Add another subdirectory only when at least two documents belong together and fi
 
 ### Why this way
 
-Where a design choice had real alternatives, the page ends with a short `## Why this way` section that names what was rejected and why, so the same options aren't proposed again. Routine choices don't need one. When the decision changes, edit the page in place to describe the new choice and its reasons; git history keeps the old reasoning. There are no separate decision records.
+Where a design choice had real alternatives, the page ends with a short `## Why this way` section that names what was rejected and why, so the same options aren't proposed again. Routine choices don't need one. There are no separate decision records.
+
+- **One line per rejected alternative**: what it was and why not. The section doesn't count toward the page's length target; a section past about 50 lines is a sign the page covers more than one topic.
+- **A changed decision moves, it doesn't vanish.** Edit the page in place to describe the new choice, and move the old one into the rejected alternatives with one line on why it was dropped: "we tried that and moved off it" is what stops it coming back.
+- **Name each decision** with a short, stable `###` heading where the section records more than one, naming the question it settles rather than its answer, so the name survives a changed decision. Cite a decision by page path plus that name — "docs/design/media-renditions.md, Why this way: how unsupported formats are served" — or by page path plus "Why this way" where the section records one; never by `#anchor`, a slug that a search for the name misses. Renaming a decision, or giving the first one its heading once a second arrives, updates its citations in the same pull request.
 
 ## Indexes
 
