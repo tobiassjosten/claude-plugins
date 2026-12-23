@@ -1013,6 +1013,10 @@ class CutShortHandler(http.server.BaseHTTPRequestHandler):
     status = 200
 
     def do_POST(self):
+        # Read the request first: closing a socket with unread bytes in its
+        # receive buffer sends an RST, which can reach the client before it
+        # reads the short body and turn "cut short" into "unreachable".
+        self.rfile.read(int(self.headers["Content-Length"]))
         self.send_response(self.status)
         self.send_header("Content-Length", "100")
         self.end_headers()
