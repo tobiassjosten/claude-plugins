@@ -12,6 +12,9 @@ from support import cli, hook
 from workitem import config, hookctx
 from workitem.errors import BackendError, CredentialMissing, CredentialRejected, Unsupported
 
+# The heading of docs/rules-always.md, injected bound or not.
+ALWAYS = "# Trees and finishing: rules in every project"
+
 
 class SessionStartTest(unittest.TestCase):
     def setUp(self):
@@ -24,7 +27,7 @@ class SessionStartTest(unittest.TestCase):
         return hook("session_start.py", {"cwd": tree or self.repo.main, "hook_event_name": "SessionStart",
                                          "source": "startup"})
 
-    def test_no_binding_is_one_line_with_signals(self):
+    def test_no_binding_leads_with_the_setup_line_and_signals(self):
         self.repo.write(self.repo.main, "TODO.md", "a task\n")
         self.repo.write(self.repo.main, "backlog/config.yml", "")
         self.repo.write(self.repo.main, ".mcp.json", json.dumps({"mcpServers": {"linear": {"url": "https://mcp.linear.app"}}}))
@@ -36,7 +39,29 @@ class SessionStartTest(unittest.TestCase):
             self.assertIn(signal, text)
         self.assertIn(os.path.join(support.PLUGIN, "docs", "setup.md"), text)
         self.assertIn("/work:migrate", text)
-        self.assertEqual(text.count("\n"), 0, "one line, not a brief")
+        setup, rest = text.split("\n", 1)
+        self.assertIn("no work-item binding", setup, "the setup line comes first, on one line")
+        self.assertTrue(rest.lstrip().startswith(ALWAYS), rest[:200])
+        self.assertLessEqual(len(text.splitlines()), hookctx.UNBOUND_LINES)
+
+    def test_no_binding_carries_the_tree_and_finish_rules(self):
+        _, text = self.start()
+        self.assertEqual(text.count(ALWAYS), 1)
+        for rule in ("/work:commit", "/work:ship", "/work:abandon",
+                     os.path.join(support.PLUGIN, "bin", "landing") + " land",
+                     "Enter a tree before planning where the project isolates"):
+            self.assertIn(rule, text)
+        self.assertNotIn("{root}", text)
+        self.assertNotIn("ORIG_HEAD", text)
+        self.assertNotIn("always-on rules", text, "the bound project's rules stay out")
+        self.assertLessEqual(len(text.splitlines()), hookctx.UNBOUND_LINES)
+
+    def test_an_unreadable_rules_doc_still_sends_the_setup_line(self):
+        with mock.patch.object(hookctx, "ROOT", self.repo.root):
+            self.assertEqual(hookctx.always_rules(), "")
+            text = hookctx.session_start({"cwd": self.repo.main})
+        self.assertIn("no work-item binding", text)
+        self.assertNotIn(ALWAYS, text)
 
     def test_github_is_a_signal_only_as_a_tracker(self):
         self.repo.write(self.repo.main, "README.md", "Source at https://github.com/o/r.\n")
@@ -129,11 +154,16 @@ class SessionStartTest(unittest.TestCase):
         _, text = self.start()
         self.assertIn("is invalid", text)
         self.assertIn("jira: required", text)
+        self.assertLess(text.index("is invalid"), text.index(ALWAYS))
 
     def test_rules_and_nothing_in_flight(self):
         self.repo.configure("files")
         _, text = self.start()
         self.assertIn("always-on rules", text)
+        self.assertEqual(text.count("# The work method: always-on rules"), 1)
+        self.assertEqual(text.count(ALWAYS), 1)
+        self.assertLess(text.index("always-on rules"), text.index(ALWAYS))
+        self.assertLess(text.index(ALWAYS), text.index("## Now"))
         self.assertIn("fits one time box of 7 days: a ceiling checked when it is shaped or "
                       "promoted, not a duration", text)
         for gone in ("overrun", "re-sliced", "setting the dates"):
@@ -226,6 +256,8 @@ class SubagentStartTest(unittest.TestCase):
         self.repo.configure("todo")
         _, text = hook("subagent_start.py", {"cwd": self.repo.main})
         self.assertIn("always-on rules", text)
+        self.assertEqual(text.count(ALWAYS), 1)
+        self.assertLess(text.index("always-on rules"), text.index(ALWAYS))
         self.assertNotIn("## Now", text)
 
 

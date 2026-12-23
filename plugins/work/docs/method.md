@@ -1,6 +1,6 @@
 # The work method
 
-How work is planned and delivered in a project that enables the work plugin: what the board means, what an item holds, and the gates an item passes from filing to done. It is written once, here, for every tracker; how each tracker holds it is in [`mappings/`](mappings/), and the rules a session always carries are condensed in [`rules.md`](rules.md).
+How work is planned and delivered in a project that enables the work plugin: what the board means, what an item holds, and the gates an item passes from filing to done. It is written once, here, for every tracker; how each tracker holds it is in [`mappings/`](mappings/), and the rules a session always carries are condensed in [`rules.md`](rules.md), and those that hold in every project, bound or not, in [`rules-always.md`](rules-always.md).
 
 Each rule is marked **fixed** (part of the method; a project that wants it otherwise wants a different method) or **tunable** (set in the project's `.claude/work-item-source.json`). The reasons are given with the rules so that a project adapts them rather than copies them.
 
@@ -218,9 +218,7 @@ The user approves by instructing a commit. Claude posts a final summary, commits
 - **It is advisory.** Before acting on its id — moving, ticking, commenting — run `task-marker check` and re-read the item; on a mismatch, report it rather than act.
 - **Never pick a claimed item** — in_progress, in_review, assigned in its source, or named by another tree's marker — without the user's say-so. Where a source has no claim state of its own (a `TODO.md`, per-task files on a branch), the markers on this machine are the only claim another tree can see.
 - **Whoever finishes the item clears the marker.**
-- **Work in a tree where the project isolates.** As soon as work is decided outside `/work:next` — a tracked item, or a change with no item at all — and before planning, claiming, binding or editing anything for it, enter its tree per `workspace-tree.md`. A session already in a linked worktree stays in it. A project that describes no isolation is worked in place.
-- **A linked worktree finishes only through `/work:commit` or `/work:ship`, and is dropped only through `/work:abandon`.** A request in other words to commit, push, ship, land, drop or discard is answered by naming those commands, never carried out by hand around them: a finish from a tree can deploy, and dropping one destroys work.
-- **The main checkout's default branch is the single point of contact with `origin`.** A landing fast-forwards it onto the tree's branch and pushes it by name; nothing pushes `<branch>:<default>` or `<sha>:<default>`, and nothing pulls or leaves a merge commit on it (`publish.md`).
+- **Entering, finishing and dropping a tree, and landing its branch on the default branch,** hold in every project, bound or not: their rules are [`rules-always.md`](rules-always.md)'s, which every session carries.
 
 ## Ad hoc mode
 

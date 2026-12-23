@@ -8,9 +8,9 @@
 # Run it with `make check`, or directly: sh plugins/work/tests/task-marker.test.sh
 #
 # The exit codes are the contract: /work:ship branches on check's 1 (no marker, nothing
-# to advance) and 3 (mismatch, stop); /work:next and the tree rule in docs/method.md stop when
-# get shows a different item bound, and /work:next falls back on set's 2 if one appears after
-# that check.
+# to advance) and 3 (mismatch, stop); /work:next and docs/workspace-tree.md step 5 stop
+# when get shows a different item bound, and /work:next falls back on set's 2 if one
+# appears after that check.
 # So every case checks the exit status.
 set -u
 

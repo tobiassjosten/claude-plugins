@@ -4,13 +4,17 @@ Kept here, importable and pure apart from its reads, so the hook scripts stay
 thin and every state is testable. Three states at session start:
 
 - no config: one line saying the method is off here, with any tracker
-  signals the repository shows and where the setup procedure is, plus this
-  tree's marker if it has one — the plugin may be enabled for its review and
-  shipping commands alone, so an unbound project is not nagged to bind;
-- invalid config: the errors, loudly — the board cannot be trusted until fixed;
-- valid config: the always-on rules, this tree's marker, the in-flight items,
-  and a notice whenever the board could not be read, because an unreadable
-  board looks exactly like an empty one.
+  signals the repository shows and where the setup procedure is, then the tree
+  and finish rules (docs/rules-always.md), plus this tree's marker if it has
+  one — the plugin may be enabled for its review and shipping commands alone,
+  so an unbound project is not nagged to bind, and its context stays within
+  UNBOUND_LINES;
+- invalid config: the errors, loudly — the board cannot be trusted until fixed
+  — then the tree and finish rules;
+- valid config: the method's rules (docs/rules.md), the tree and finish rules,
+  this tree's marker, the in-flight items, and a notice whenever the board
+  could not be read, because an unreadable board looks exactly like an empty
+  one.
 
 In every state a main checkout also lists the task trees under
 .claude/worktrees/ still holding work, so a clean main checkout does not read as
@@ -194,6 +198,30 @@ def waiting_trees(tree):
             "finish a free one with /work:ship <id> or /work:polish <id> from here.\n" + "\n".join(lines))
 
 
+# -- every session -------------------------------------------------------------
+
+# Lines an unbound session's context may take — the setup line and the tree
+# and finish rules — before any marker or tree listing: the plugin may be
+# enabled only for its review and shipping commands, so it stays short.
+UNBOUND_LINES = 12
+
+
+def always_rules():
+    """The rules that hold bound or not (docs/rules-always.md), or "" when the
+    doc cannot be read: the rest of the context still goes out."""
+    try:
+        with open(os.path.join(ROOT, "docs", "rules-always.md"), encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return text.replace("{root}", ROOT).strip()
+
+
+def _with_always(method_rules):
+    """The method's rules followed by the tree and finish rules, each once."""
+    return "\n\n".join(part for part in (method_rules.strip(), always_rules()) if part)
+
+
 # -- configured ----------------------------------------------------------------
 
 def rules(cfg):
@@ -351,16 +379,16 @@ def session_start(payload):
     lister = threading.Thread(target=lambda: listing.append(waiting_trees(tree)), daemon=True)
     lister.start()
     if not configmod.exists(tree):
-        parts = [setup_hint(tree), unbound_marker(tree)]
+        parts = [setup_hint(tree), always_rules(), unbound_marker(tree)]
     else:
         try:
             cfg = configmod.load(tree)
         except ValueError as e:
             parts = [f"The work plugin's {configmod.PATH} is invalid: {one_line(e)}. The board cannot be "
                      "read until it is fixed; fix it first, or suggest /work:migrate, which the user runs, "
-                     "and confirm with `work-item config validate`."]
+                     "and confirm with `work-item config validate`.", always_rules()]
         else:
-            parts = [rules(cfg) + "\n## Now\n\n" + status(cfg, tree), setup_behind(cfg)]
+            parts = [_with_always(rules(cfg)) + "\n\n## Now\n\n" + status(cfg, tree), setup_behind(cfg)]
     lister.join(TREES_TIMEOUT)
     parts.extend(listing)
     return "\n\n".join(part for part in parts if part)
@@ -372,7 +400,7 @@ def subagent_start(payload):
         cfg = configmod.load(tree)
     except (FileNotFoundError, ValueError):
         return ""
-    return rules(cfg)
+    return _with_always(rules(cfg))
 
 
 # -- stop ----------------------------------------------------------------------

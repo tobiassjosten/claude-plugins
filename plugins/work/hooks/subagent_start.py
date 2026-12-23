@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SubagentStart: give a subagent the work method's always-on rules.
+"""SubagentStart: give a subagent the work method's always-on rules and the tree
+and finish rules (docs/rules-always.md).
 
 `/work:forge` spawns agents that implement items, and the docs do not say
 whether a SessionStart hook's context reaches them. Rules only — no board read,
