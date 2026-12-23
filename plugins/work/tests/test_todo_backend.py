@@ -166,9 +166,141 @@ class TodoTest(unittest.TestCase):
         _, item = cli(self.tree, "edit", "T-3", "--project", "billing-export")
         self.assertEqual((item["project"], item["state"]), ("billing-export", "backlog"))
         self.assertIn("T-3 Profile the search page [backlog]", self.todo())
-        _, item = cli(self.tree, "edit", "T-1", "--no-project")
+        _, item = cli(self.tree, "edit", "T-3", "--no-project")
         self.assertEqual(item["state"], "backlog")
-        self.assertTrue(self.todo().rstrip().endswith("T-1 Add the invoices query\n- [ ] Returns one row per invoice"))
+        self.assertNotIn("project", item)
+        self.assertTrue(self.todo().endswith("T-4 Look into flaky test\n\nT-3 Profile the search page\n"),
+                        "a backlog task with no project goes to the pool, its tag dropped")
+
+    def test_a_todo_section_holds_standalone_tasks(self):
+        text = EXISTING.replace("## Now: Billing export",
+                                "## Todo\n\nT-5 Fix the footer link\nT-6 Not now [backlog]\n\n"
+                                "## Now: Billing export")
+        self.repo.write(self.tree, "TODO.md", text)
+        _, items = cli(self.tree, "list", "--no-project")
+        by_id = {i["id"]: i for i in items}
+        self.assertEqual(by_id["T-5"]["state"], "todo")
+        self.assertNotIn("project", by_id["T-5"])
+        self.assertEqual(by_id["T-6"]["state"], "backlog")
+        self.assertNotIn("project", by_id["T-6"])
+        cli(self.tree, "edit", "T-5", "--title", "Fix the footer link")
+        self.assertEqual(self.todo(), text, "a file with a `## Todo` section round-trips")
+        code, item = cli(self.tree, "move", "T-6", "todo")
+        self.assertEqual((code, item["state"]), (0, "todo"))
+        self.assertIn("## Todo\n\nT-5 Fix the footer link\nT-6 Not now\n\n## Now", self.todo(),
+                      "the tag is dropped and the task keeps its place")
+
+    def test_the_todo_heading_ignores_case(self):
+        self.repo.write(self.tree, "TODO.md", "# TODO\n\n## TODO\n\nT-1 Fix the footer link\n")
+        _, item = cli(self.tree, "get", "T-1")
+        self.assertEqual(item["state"], "todo")
+        cli(self.tree, "create", "--title", "Fix the header", "--state", "todo")
+        self.assertEqual(self.todo(), "# TODO\n\n## TODO\n\nT-1 Fix the footer link\n\nT-2 Fix the header\n")
+
+    def test_a_line_with_no_id_is_never_queued(self):
+        self.repo.write(self.tree, "TODO.md", EXISTING.replace(
+            "## Now: Billing export",
+            "## Todo\n\nBuy milk\nT-5 Fix the footer link\n\n## Now: Billing export").replace(
+            "T-1 Add the invoices query\n", "Hand-written line\nT-1 Add the invoices query\n"))
+        _, items = cli(self.tree, "list")
+        by_title = {i["title"]: i for i in items}
+        self.assertEqual(by_title["Buy milk"]["state"], "backlog")
+        self.assertEqual(by_title["Hand-written line"]["state"], "backlog")
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["T-5", "T-1"])
+
+    def test_create_todo_with_no_project_opens_the_todo_section(self):
+        code, item = cli(self.tree, "create", "--title", "Fix the footer link", "--state", "todo")
+        self.assertEqual(code, 0)
+        self.assertEqual(item["state"], "todo")
+        self.assertNotIn("project", item)
+        self.assertIn("A legacy task with no id\n\n## Todo\nT-5 Fix the footer link\n\n## Now: Billing export",
+                      self.todo())
+        _, item = cli(self.tree, "create", "--title", "Fix the header", "--state", "todo")
+        self.assertIn("## Todo\nT-5 Fix the footer link\n\nT-6 Fix the header\n\n## Now: Billing export",
+                      self.todo())
+        self.assertEqual(self.todo().count("## Todo"), 1)
+        _, items = cli(self.tree, "list")
+        self.assertEqual(next(i for i in items if i["id"] == "untagged:1")["state"], "backlog",
+                         "the preamble's lines stay out of the new section")
+
+    def test_create_todo_after_a_preamble_with_no_blank_line(self):
+        self.repo.write(self.tree, "TODO.md", "# TODO\n## Now: A\n\nT-1 x\n")
+        cli(self.tree, "create", "--title", "y", "--state", "todo")
+        self.assertEqual(self.todo(), "# TODO\n\n## Todo\nT-2 y\n\n## Now: A\n\nT-1 x\n")
+
+    def test_create_todo_in_an_empty_file(self):
+        self.repo.write(self.tree, "TODO.md", "")
+        cli(self.tree, "create", "--title", "First", "--state", "todo")
+        self.assertEqual(self.todo(), "## Todo\nT-1 First\n")
+
+    def test_edit_no_project_queues_a_todo_task(self):
+        _, item = cli(self.tree, "edit", "T-1", "--no-project")
+        self.assertEqual(item["state"], "todo")
+        self.assertNotIn("project", item)
+        self.assertIn("## Todo\nT-1 Add the invoices query\n- [ ] Returns one row per invoice\n\n## Now", self.todo())
+        self.assertIn("> Shared context line.\n\nT-2 Add the CSV endpoint", self.todo())
+
+    def test_an_edit_that_keeps_the_section_keeps_the_place(self):
+        cli(self.tree, "create", "--title", "A", "--state", "todo")
+        cli(self.tree, "create", "--title", "B", "--state", "todo")
+        before = self.todo()
+        for args in (("T-5", "--no-project"), ("T-1", "--project", "billing-export"), ("T-4", "--no-project")):
+            code, _ = cli(self.tree, "edit", *args)
+            self.assertEqual(code, 0, args)
+            self.assertEqual(self.todo(), before, args)
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]][:2], ["T-5", "T-6"])
+
+    def test_a_todo_task_moved_into_a_later_project_is_backlog(self):
+        _, item = cli(self.tree, "edit", "T-1", "--project", "search")
+        self.assertEqual((item["project"], item["state"]), ("search", "backlog"))
+        self.assertIn("T-3 Profile the search page\n\nT-1 Add the invoices query\n- [ ] Returns one row per invoice\n\n## Backlog",
+                      self.todo())
+        cli(self.tree, "create", "--title", "Fix the footer link", "--state", "todo")
+        _, item = cli(self.tree, "edit", "T-5", "--project", "search")
+        self.assertEqual((item["project"], item["state"]), ("search", "backlog"))
+        self.assertIn("T-1 Add the invoices query\n- [ ] Returns one row per invoice\n\nT-5 Fix the footer link\n\n## Backlog",
+                      self.todo())
+
+    def test_a_task_in_a_plain_section_is_queued_standalone(self):
+        self.repo.write(self.tree, "TODO.md", EXISTING + "\n## Notes\n\nT-9 Tidy the notes\n")
+        code, item = cli(self.tree, "move", "T-9", "todo")
+        self.assertEqual((code, item["state"]), (0, "todo"))
+        self.assertNotIn("project", item)
+        self.assertIn("## Todo\nT-9 Tidy the notes\n\n## Now", self.todo())
+        self.assertTrue(self.todo().endswith("## Notes\n"))
+
+    def test_standalone_tasks_move_between_sections(self):
+        cli(self.tree, "create", "--title", "Fix the footer link", "--state", "todo")
+        code, item = cli(self.tree, "move", "T-5", "backlog")
+        self.assertEqual((code, item["state"]), (0, "backlog"))
+        self.assertTrue(self.todo().endswith("T-4 Look into flaky test\n\nT-5 Fix the footer link\n"))
+        self.assertNotIn("T-5 Fix the footer link [backlog]", self.todo())
+        code, item = cli(self.tree, "move", "T-4", "todo")
+        self.assertEqual((code, item["state"]), (0, "todo"))
+        self.assertIn("## Todo\nT-4 Look into flaky test\n\n## Now", self.todo())
+        _, item = cli(self.tree, "edit", "T-4", "--project", "billing-export")
+        self.assertEqual((item["project"], item["state"]), ("billing-export", "todo"))
+        self.assertIn("T-4 Look into flaky test\n\n## Later", self.todo())
+
+    def test_queue_puts_the_todo_section_first(self):
+        self.repo.write(self.tree, "TODO.md", EXISTING.replace(
+            "## Now: Billing export",
+            "## Todo\n\nT-5 Fix the footer link\nT-6 Fix the header [blocked-by: T-1]\n"
+            "T-7 Fix the sidebar\n\n## Now: Billing export"))
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([(r["item"]["id"], r["project"] and r["project"]["id"]) for r in q["ready"]],
+                         [("T-5", None), ("T-7", None), ("T-1", "billing-export")])
+        _, q = cli(self.tree, "queue", "--project", "billing-export")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["T-1"])
+        self.repo.mark(self.tree, "T-5")
+        cli(self.tree, "move", "T-7", "backlog")
+        _, q = cli(self.tree, "queue")
+        self.assertEqual([r["item"]["id"] for r in q["ready"]], ["T-1"])
+        self.assertIsNone(q["waiting"][0]["project"])
+        self.assertEqual({h["id"]: h["reason"] for h in q["waiting"][0]["held"]}["T-5"], "claimed by a tree")
+        self.assertEqual([h["id"] for h in q["waiting"][0]["held"]], ["T-5", "T-6"])
 
     def test_comments_are_unsupported(self):
         code, body = cli(self.tree, "comment", "T-1", stdin="plan")

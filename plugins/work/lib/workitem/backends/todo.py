@@ -6,6 +6,10 @@ TODO.md stays readable by both:
 
     # TODO
 
+    ## Todo
+
+    T-7 Fix the broken footer link
+
     ## Now: Billing export
     > Done when: an editor can download last month's invoices as CSV
 
@@ -18,12 +22,14 @@ TODO.md stays readable by both:
     T-9 Look into the slow search page
 
 A `## Now|Next|Later: <name>` section is a project, its `>` lines before the
-first task are the project's fields, and `## Backlog` is the pool. A task is a
-content line with a `<prefix>-<n>` id; the lines under it, up to the next task
-or section, are its description. What TODO.md cannot hold, it says so: no users
-or comments, no in-flight states (the task marker is the claim), and a done or
-canceled task leaves the file, as the older `/next` always did. See
-docs/mappings/todo.md.
+first task are the project's fields, and `## Backlog` is the pool. `## Todo`
+holds the standalone tasks: queued, with no project, file order as their age.
+A file that already had a `## Todo` heading now reads its tasks as queued. A
+task is a content line with a `<prefix>-<n>` id; the lines under it, up to the
+next task or section, are its description. What TODO.md cannot hold, it says
+so: no users or comments, no in-flight states (the task marker is the claim),
+and a done or canceled task leaves the file, as the older `/next` always did.
+See docs/mappings/todo.md.
 """
 
 import os
@@ -35,12 +41,14 @@ from .base import Backend
 
 PROJECT_HEADING = re.compile(r"^##\s+(now|next|later)\s*:\s*(.+?)\s*$", re.I)
 POOL_HEADING = re.compile(r"^##\s+backlog\s*$", re.I)
+QUEUE_HEADING = re.compile(r"^##\s+todo\s*$", re.I)
 SECTION_HEADING = re.compile(r"^##(\s|$)")
 TAG = re.compile(r"\s*\[(blocked-by|backlog)(?::\s*([^\]]*))?\]\s*$", re.I)
 META = re.compile(r"^>\s*(done when|priority|start|target)\s*:\s*(.*?)\s*$", re.I)
 
 STATUS_LABEL = {"now": "Now", "next": "Next", "later": "Later"}
 POOL = "## Backlog"
+QUEUE = "## Todo"
 
 NO_CLAIM = ("TODO.md has no claim state: bind the tree with its task marker "
             "(task-marker set), which is the whole claim")
@@ -97,6 +105,25 @@ class Section:
     @property
     def is_project(self):
         return self.status is not None
+
+    @property
+    def is_queue(self):
+        """The `## Todo` section, of queued tasks with no project."""
+        return bool(self.heading) and bool(QUEUE_HEADING.match(self.heading))
+
+    @property
+    def is_bet(self):
+        """A now or next project, whose tasks are todo unless tagged."""
+        return self.status in ("now", "next")
+
+    def detach(self, task):
+        """Remove `task`, and the blank line that separated it, so none pile
+        up."""
+        index = self.nodes.index(task)
+        del self.nodes[index]
+        if index < len(self.nodes) and self.nodes[index] == "" and (
+                index == 0 or self.nodes[index - 1] == ""):
+            del self.nodes[index]
 
     def tasks(self):
         return [n for n in self.nodes if isinstance(n, Task)]
@@ -244,6 +271,20 @@ class Document:
         self.sections.append(section)
         return section
 
+    def queue(self, create=True):
+        """The `## Todo` section; created as the first section, after the
+        preamble, so no line already in the file joins it."""
+        for section in self.sections:
+            if section.is_queue:
+                return section
+        if not create:
+            return None
+        section = Section(QUEUE)
+        if self.preamble.nodes and self.preamble.nodes[-1] != "":
+            self.preamble.nodes.append("")
+        self.sections.insert(0, section)
+        return section
+
     def next_id(self):
         numbers = [0]
         for section in self.all_sections():
@@ -282,7 +323,8 @@ class TodoBackend(Backend):
         out["notes"] = [
             "a done or canceled task is removed from TODO.md",
             "project priority is the order of the sections; reorder them by hand",
-            "lines without an id are listed as untagged and cannot be addressed",
+            "lines without an id are listed as untagged, read as backlog and cannot be addressed",
+            "a todo task with no project sits in the `## Todo` section",
         ]
         return out
 
@@ -307,7 +349,8 @@ class TodoBackend(Backend):
     # -- mapping -------------------------------------------------------------
 
     def _state(self, section, task):
-        if section.is_project and section.status in ("now", "next") and not task.backlog:
+        # A line with no id cannot be claimed or moved, so it is never queued.
+        if task.id and (section.is_bet or section.is_queue) and not task.backlog:
             return "todo"
         return "backlog"
 
@@ -381,15 +424,20 @@ class TodoBackend(Backend):
         raise NotFound(item_id)  # unreachable
 
     def _place(self, doc, task, state, project, clear_project=False):
-        """Put `task` in the section `project` names, or the pool, for `state`."""
+        """Put `task` in the section `project` names for `state`: with no
+        project, `## Todo` for todo and the pool for backlog."""
         if state in ("in_progress", "in_review"):
             raise Unsupported(f"TODO.md cannot hold {state}", instead=NO_CLAIM)
         if state in ("done", "canceled"):
             raise Usage(f"a new task cannot start {state}")
-        section = doc.find_project(project) if project and not clear_project else doc.pool()
-        if state == "todo" and not (section.is_project and section.status in ("now", "next")):
-            raise Usage("a task is todo only in a Now or Next project; promote the project, or file it as backlog")
-        task.backlog = state == "backlog" and section.is_project and section.status in ("now", "next")
+        if project and not clear_project:
+            section = doc.find_project(project)
+        else:
+            section = doc.queue() if state == "todo" else doc.pool()
+        if state == "todo" and not (section.is_bet or section.is_queue):
+            raise Usage("a task is todo only in a Now or Next project or with no project; "
+                        "promote the project, or file it as backlog")
+        task.backlog = state == "backlog" and section.is_bet
         section.append(task)
         return section
 
@@ -410,7 +458,7 @@ class TodoBackend(Backend):
         task.blocked_by = list(blocked_by)
         task.body = description.strip("\n").split("\n") if description.strip() else []
         if state is None:
-            in_bet = project and doc.find_project(project).status in ("now", "next")
+            in_bet = project and doc.find_project(project).is_bet
             state = "todo" if in_bet else "backlog"
         self._place(doc, task, state, project)
         self._save(doc)
@@ -427,11 +475,18 @@ class TodoBackend(Backend):
             task.body = description.strip("\n").split("\n") if description.strip() else []
         if project is not None or clear_project:
             state = self._state(section, task)
-            section.nodes.remove(task)
             target = None if clear_project else doc.find_project(project)
-            if state == "todo" and not (target and target.status in ("now", "next")):
+            # Todo stays todo with no project, in `## Todo`; a project that is
+            # not a bet takes it as backlog.
+            if state == "todo" and target is not None and not target.is_bet:
                 state = "backlog"
-            self._place(doc, task, state, project, clear_project)
+            if target is None:
+                target = doc.queue(create=False) if state == "todo" else doc.pool(create=False)
+            # A task already in the section the edit names keeps its place,
+            # and with it its age.
+            if target is not section:
+                section.detach(task)
+                self._place(doc, task, state, project, clear_project)
         self._save(doc)
         return self.get_item(item_id)
 
@@ -446,18 +501,22 @@ class TodoBackend(Backend):
             for other_section in doc.all_sections():
                 for other in other_section.tasks():
                     other.blocked_by = [b for b in other.blocked_by if b.lower() != task.id.lower()]
-            index = section.nodes.index(task)
-            del section.nodes[index]
-            # Drop the blank line that separated it, so none pile up.
-            if index < len(section.nodes) and section.nodes[index] == "" and (
-                    index == 0 or section.nodes[index - 1] == ""):
-                del section.nodes[index]
+            section.detach(task)
         elif state == "todo":
-            if not (section.is_project and section.status in ("now", "next")):
-                raise Usage("a task is todo only in a Now or Next project; promote or change its project first")
+            if section.is_project and not section.is_bet:
+                raise Usage("a task is todo only in a Now or Next project or with no project; "
+                            "promote or change its project first")
             task.backlog = False
+            if not (section.is_bet or section.is_queue):
+                # In the pool, or another section that is no project: it is
+                # queued standalone.
+                section.detach(task)
+                doc.queue().append(task)
         elif state == "backlog":
-            task.backlog = section.is_project and section.status in ("now", "next")
+            task.backlog = section.is_bet
+            if section.is_queue:
+                section.detach(task)
+                doc.pool().append(task)
         self._save(doc)
 
     def set_blocker(self, item_id, blocker_id, remove=False):
