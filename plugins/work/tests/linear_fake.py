@@ -389,9 +389,9 @@ class FakeLinear:
                 project["statusId"] = value
             elif key == "description" and value and len(value) > 255:
                 raise Failure("description must be shorter than or equal to 255 characters")
-            elif key in ("startDate", "targetDate") and value == "":
-                raise Failure(f"{key} must be a date")
-            elif key in ("name", "description", "content", "priority", "startDate", "targetDate"):
+            elif key in ("startDate", "targetDate"):
+                raise AssertionError(f"work-item writes no project dates, yet sent {key}")
+            elif key in ("name", "description", "content", "priority"):
                 project[key] = value
 
     def _project_update(self, args):

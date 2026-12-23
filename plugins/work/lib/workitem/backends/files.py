@@ -362,16 +362,15 @@ class FilesBackend(Backend):
         return self.get_project(pid)
 
     def edit_project(self, project_id, name=None, done_when=None, description=None,
-                     priority=None, start=None, target=None):
+                     priority=None):
         path, fields, body = self._find_project(project_id)
         old_description, comments = split_log(body)
         if name is not None:
             if not name.strip() or "\n" in name:
                 raise Usage("a project name is one non-empty line")
             fields["name"] = name.strip()
-        for key, value in (("done_when", done_when), ("start", start), ("target", target)):
-            if value is not None:
-                fields[key] = value or None
+        if done_when is not None:
+            fields["done_when"] = done_when or None
         if priority is not None:
             fields["priority"] = priority
         self._write(path, fields, join_log(old_description if description is None else description, comments))

@@ -701,7 +701,7 @@ mutation WorkItemUpdateProject($id: String!, $input: ProjectUpdateInput!) {
 }""", {"id": uuid, "input": change}, "projectUpdate")
 
     def edit_project(self, project_id, name=None, done_when=None, description=None,
-                     priority=None, start=None, target=None):
+                     priority=None):
         node = self._find_project(project_id)
         change = {}
         if name is not None:
@@ -714,9 +714,6 @@ mutation WorkItemUpdateProject($id: String!, $input: ProjectUpdateInput!) {
         if priority is not None:
             self._check_priority(priority)
             change["priority"] = priority
-        for key, value in (("startDate", start), ("targetDate", target)):
-            if value is not None:
-                change[key] = value or None
         self._update_project(node["id"], change)
         return self.get_project(node["slugId"])
 

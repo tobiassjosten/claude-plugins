@@ -79,7 +79,6 @@ LABEL_LOOK = {
 HEADER = (("status", "Status"), ("priority", "Priority"), ("start", "Start"),
           ("done_when", "Done when"))
 HEADER_RE = re.compile(r"^(status|priority|start|done when):[ \t]*(.*)$", re.I)
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 PAGE = 100
 # Pages read before a listing gives up. A listing cut short would read as a
@@ -340,8 +339,9 @@ class GithubBackend(Backend):
         out["notes"] = [
             f"items are the repository's issues; an open issue's state is {where}, a closed "
             "one's its close reason",
-            "projects are milestones: status, priority, start and done-when are header "
-            "lines at the top of the milestone's description, the target its due date",
+            "projects are milestones: status, priority and done-when are header lines at "
+            "the top of the milestone's description; a Start: line or due date left from "
+            "before is read back only",
             "project priority is any whole number, 1 first",
         ]
         return out
@@ -1170,10 +1170,6 @@ query WorkItemMilestones($owner: String!, $repo: String!, $after: String) {
                                      or priority < 0):
             raise Usage("a project priority is a whole number, 1 first, or 0 for none")
 
-    def _check_date(self, what, value):
-        if value and not DATE_RE.match(value):
-            raise Usage(f"a {what} date is YYYY-MM-DD")
-
     def _milestone_path(self, number=None):
         base = self._repo_path("milestones")
         return base if number is None else f"{base}/{number}"
@@ -1202,7 +1198,7 @@ query WorkItemMilestones($owner: String!, $repo: String!, $after: String) {
         return self.get_project(str(created["number"]))
 
     def edit_project(self, project_id, name=None, done_when=None, description=None,
-                     priority=None, start=None, target=None):
+                     priority=None):
         node = self._find_project(project_id)
         header, context = parse_description(node.get("description"))
         change = {}
@@ -1216,14 +1212,6 @@ query WorkItemMilestones($owner: String!, $repo: String!, $after: String) {
         if priority is not None:
             self._check_priority(priority)
             header["priority"] = str(priority) if priority else None
-        if start is not None:
-            self._check_date("start", start)
-            header["start"] = start or None
-        if target is not None:
-            self._check_date("target", target)
-            # Noon UTC, so the due date reads back as the same day wherever
-            # GitHub's UI is viewed from.
-            change["due_on"] = f"{target}T12:00:00Z" if target else None
         if not header.get("status"):
             header["status"] = self._project(node).status
         change["description"] = render_description(header, context)

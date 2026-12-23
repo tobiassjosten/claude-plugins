@@ -296,7 +296,7 @@ class FakeGitHub:
                 raise Usage("GitHub refused the change (Validation Failed)")
             return dict(self.label(body["name"]), color=body["color"])
         base = f"/repos/{self.owner}/{self.repo}/milestones"
-        assert set(body or {}) <= {"title", "state", "description", "due_on"}, body
+        assert set(body or {}) <= {"title", "state", "description"}, body
         if (body or {}).get("title") and any(
                 m["title"] == body["title"] for m in self.milestones.values()
                 if path == base or path != f"{base}/{m['number']}"):
@@ -320,8 +320,6 @@ class FakeGitHub:
         if "state" in body:
             assert body["state"] in ("open", "closed")
             milestone["state"] = body["state"].upper()
-        if "due_on" in body:
-            milestone["dueOn"] = body["due_on"][:10] + "T08:00:00Z" if body["due_on"] else None
 
     def _query(self):
         return {"repository": self._repository, "repositoryOwner": self._owner,

@@ -143,7 +143,7 @@ class Backend:
         self.unsupported("project_create")
 
     def edit_project(self, project_id, name=None, done_when=None, description=None,
-                     priority=None, start=None, target=None):
+                     priority=None):
         self.unsupported("project_edit")
 
     def set_project_status(self, project_id, status):

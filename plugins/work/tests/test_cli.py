@@ -73,6 +73,13 @@ class CliTest(unittest.TestCase):
         self.assertEqual(cli(self.repo.main, "move", "T-1", "finished")[0], errors.USAGE)
         self.assertEqual(cli(self.repo.main, "frobnicate")[0], errors.USAGE)
 
+    def test_project_edit_takes_no_dates(self):
+        self.repo.configure("files")
+        cli(self.repo.main, "project", "create", "--name", "Export", "--status", "now")
+        for flag in ("--start", "--target"):
+            code, _ = cli(self.repo.main, "project", "edit", "export", flag, "2026-12-07")
+            self.assertEqual(code, errors.USAGE, flag)
+
     def test_runs_from_a_subdirectory_and_with_tree(self):
         self.repo.configure("todo")
         self.repo.write(self.repo.main, "src/x.txt", "")

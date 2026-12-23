@@ -441,9 +441,7 @@ class ProjectsTest(LinearCase):
                          ("now", "an editor downloads CSV", 2))
         self.assertEqual(self.ok("project", "get", made["id"])["description"], "Shared context.")
         self.assertEqual(self.ok("project", "get", "billing EXPORT")["id"], made["id"])
-        edited = self.ok("project", "edit", made["id"], "--start", "2026-12-01", "--target",
-                         "2026-12-08", "--priority", "0")
-        self.assertEqual((edited["start"], edited["target"]), ("2026-12-01", "2026-12-08"))
+        edited = self.ok("project", "edit", made["id"], "--priority", "0")
         self.assertNotIn("priority", edited)
         renamed = self.ok("project", "edit", made["id"], "--name", "Invoices", "--done-when", "CSV out",
                           "--description-stdin", stdin="New context.")
@@ -451,9 +449,10 @@ class ProjectsTest(LinearCase):
                          ("Invoices", "CSV out", "New context."))
         stored = next(p for p in self.fake.projects.values() if p["slugId"] == made["id"])
         self.assertEqual((stored["description"], stored["content"]), ("CSV out", "New context."))
-        cleared = self.ok("project", "edit", made["id"], "--start", "")
-        self.assertNotIn("start", cleared)
-        self.assertEqual(cleared["target"], "2026-12-08")
+        stored.update(startDate="2026-12-01", targetDate="2026-12-08")
+        dated = self.ok("project", "edit", made["id"], "--name", "Invoices")
+        self.assertEqual((dated["start"], dated["target"]), ("2026-12-01", "2026-12-08"),
+                         "dates left on a project read back, and an edit leaves them")
         self.assertEqual(self.ok("project", "move", made["id"], "done")["status"], "done")
         self.assertEqual([p["name"] for p in self.ok("project", "list", "--status", "done")],
                          ["Invoices"])

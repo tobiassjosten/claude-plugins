@@ -149,8 +149,8 @@ class Section:
                 description.append(line[1:].strip())
         return fields, "\n".join(description).strip()
 
-    def set_meta(self, key, value):
-        label = {"done when": "Done when", "start": "Start", "target": "Target"}[key]
+    def set_done_when(self, value):
+        key, label = "done when", "Done when"
         for i in self.meta_lines():
             match = META.match(self.nodes[i])
             if match and match.group(1).lower() == key:
@@ -559,7 +559,7 @@ class TodoBackend(Backend):
             pass
         section = Section(f"## {STATUS_LABEL[status]}: {name.strip()}")
         if done_when:
-            section.set_meta("done when", done_when)
+            section.set_done_when(done_when)
         if description:
             section.set_description(description)
         section.nodes.append("")
@@ -573,7 +573,7 @@ class TodoBackend(Backend):
         return self.get_project(slug(name))
 
     def edit_project(self, project_id, name=None, done_when=None, description=None,
-                     priority=None, start=None, target=None):
+                     priority=None):
         if priority is not None:
             raise Unsupported("TODO.md has no project priority field",
                               instead="project priority is the order of the sections; reorder them by hand")
@@ -584,9 +584,8 @@ class TodoBackend(Backend):
                 raise Usage("a project name is one line without a colon")
             section.name = name.strip()
             section.heading = f"## {STATUS_LABEL[section.status]}: {section.name}"
-        for key, value in (("done when", done_when), ("start", start), ("target", target)):
-            if value is not None:
-                section.set_meta(key, value)
+        if done_when is not None:
+            section.set_done_when(done_when)
         if description is not None:
             section.set_description(description)
         self._save(doc)

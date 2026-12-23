@@ -189,13 +189,22 @@ class FilesTest(unittest.TestCase):
             code, item = cli(self.tree, "move", "W-1", state)
             self.assertEqual((code, item["state"]), (0, state))
 
+    def test_dates_left_on_a_project_still_read(self):
+        path = os.path.join(self.tree, "work", "projects", "billing-export.md")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("---\n"), text)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("---\nstart: 2026-11-30\ntarget: 2026-12-07\n" + text[4:])
+        _, project = cli(self.tree, "project", "edit", "billing-export", "--priority", "3")
+        self.assertEqual((project["start"], project["target"], project["priority"]),
+                         ("2026-11-30", "2026-12-07", 3))
+
     def test_projects(self):
         _, projects = cli(self.tree, "project", "list", "--status", "now")
         self.assertEqual([p["id"] for p in projects], ["billing-export", "search"])
-        _, project = cli(self.tree, "project", "edit", "billing-export", "--start", "2026-11-30",
-                         "--target", "2026-12-07", "--priority", "3")
-        self.assertEqual((project["start"], project["target"], project["priority"]),
-                         ("2026-11-30", "2026-12-07", 3))
+        _, project = cli(self.tree, "project", "edit", "billing-export", "--priority", "3")
+        self.assertEqual(project["priority"], 3)
         self.assertEqual(project["done_when"], "CSV: downloadable")
         _, c = cli(self.tree, "project", "comment", "billing-export", stdin="Done-when checked with the user")
         self.assertEqual(c["id"], "c1")

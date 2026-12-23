@@ -74,8 +74,8 @@ Two moves racing can leave an issue with two state labels. It then reads as the 
 | Concept | On GitHub |
 |---|---|
 | project comment | Unsupported: a milestone has no comments. Comment on one of its issues, or add the note to the milestone's description. |
-| project status, priority, start, done-when | Text in the milestone's description, not fields: editing the header by hand works, provided each line keeps its `Key: value` shape at the top. |
-| target date | The milestone's due date, written as noon UTC so it reads back as the same day. |
+| project status, priority, done-when | Text in the milestone's description, not fields: editing the header by hand works, provided each line keeps its `Key: value` shape at the top. |
+| start and target dates | Read back only, from a `Start:` header line and the milestone's due date left from before projects were undated; nothing writes either, and an edit leaves them as they are. |
 | state labels | Without a board, labels are text anyone can add in GitHub's UI: one added by hand is read like one the backend set. |
 | sub-issues and labels | The method has neither, but GitHub does, so an issue's `parent`, `children` and `labels` are read for `work-item doctor` to find; `edit --no-parent` and `--remove-label` undo them. Nothing files a sub-issue or adds a label. |
 | assignees | An issue may have several; the first is the item's assignee, and `release` removes them all. |

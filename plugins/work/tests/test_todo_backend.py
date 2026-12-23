@@ -341,13 +341,29 @@ class TodoTest(unittest.TestCase):
                          ("2026-11-30", "2026-12-07", "invoices download as CSV",
                           "Shared context line."))
 
+    def test_an_edit_leaves_stored_dates_as_they_are(self):
+        self.repo.write(self.tree, "TODO.md", EXISTING.replace(
+            "> Done when: invoices download as CSV\n",
+            "> Done when: invoices download as CSV\n> Start: 2026-11-30\n> Target: 2026-12-07\n"))
+        code, project = cli(self.tree, "project", "edit", "billing-export", "--name", "Invoices",
+                            "--done-when", "CSV downloads", "--description-stdin",
+                            stdin="New context.\n")
+        self.assertEqual(code, 0, project)
+        self.assertEqual((project["name"], project["done_when"], project["description"],
+                          project["start"], project["target"]),
+                         ("Invoices", "CSV downloads", "New context.", "2026-11-30", "2026-12-07"))
+        self.assertIn("## Now: Invoices\n> Done when: CSV downloads\n> Start: 2026-11-30\n"
+                      "> Target: 2026-12-07\n> New context.\n", self.todo())
+        _, project = cli(self.tree, "project", "edit", "invoices", "--done-when", "")
+        self.assertNotIn("done_when", project)
+        self.assertIn("## Now: Invoices\n> Start: 2026-11-30\n> Target: 2026-12-07\n"
+                      "> New context.\n", self.todo())
+
     def test_project_lifecycle(self):
         code, project = cli(self.tree, "project", "create", "--name", "Onboarding", "--status", "next",
                             "--done-when", "a new editor can log in", "--description-stdin", stdin="Why.\n")
         self.assertEqual((code, project["id"]), (0, "onboarding"))
         self.assertIn("## Next: Onboarding\n> Done when: a new editor can log in\n> Why.\n\n## Backlog", self.todo())
-        _, project = cli(self.tree, "project", "edit", "onboarding", "--start", "2026-11-30", "--target", "2026-12-07")
-        self.assertEqual(project["target"], "2026-12-07")
         _, project = cli(self.tree, "project", "move", "onboarding", "now")
         self.assertEqual(project["status"], "now")
         _, project = cli(self.tree, "project", "move", "onboarding", "done")

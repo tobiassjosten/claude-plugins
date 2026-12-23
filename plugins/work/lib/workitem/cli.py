@@ -129,8 +129,6 @@ def parser():
     pe.add_argument("--name")
     pe.add_argument("--done-when")
     pe.add_argument("--priority", type=int)
-    pe.add_argument("--start", help="YYYY-MM-DD; the method reads no project dates")
-    pe.add_argument("--target", help="YYYY-MM-DD; the method reads no project dates")
     pe.add_argument("--description-stdin", action="store_true")
     pm = psub.add_parser("move")
     pm.add_argument("id")
@@ -249,8 +247,7 @@ def run(args):
     if a == "edit":
         description = _stdin() if args.description_stdin else None
         return backend.edit_project(args.id, name=args.name, done_when=args.done_when,
-                                    description=description, priority=args.priority,
-                                    start=args.start, target=args.target).to_dict()
+                                    description=description, priority=args.priority).to_dict()
     if a == "move":
         return backend.move_project(args.id, args.status)
     if a == "comment":

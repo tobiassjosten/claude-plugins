@@ -507,16 +507,19 @@ class ProjectTest(GithubCase):
     def test_edit(self):
         self.now()
         project = self.ok("project", "edit", "1", "--name", "CSV export", "--priority", "1",
-                          "--start", "2026-12-14", "--target", "2026-12-18",
                           "--description-stdin", stdin="New context.")
-        self.assertEqual((project["name"], project["priority"], project["start"], project["target"],
-                          project["status"], project["done_when"]),
-                         ("CSV export", 1, "2026-12-14", "2026-12-18", "now", "Export ships"))
-        self.assertEqual(self.fake.rest_calls[-1][2]["due_on"], "2026-12-18T12:00:00Z",
-                         "noon UTC, so the date reads back as the same day anywhere")
-        self.fails(errors.USAGE, "project", "edit", "1", "--target", "18/12")
+        self.assertEqual((project["name"], project["priority"], project["status"],
+                          project["done_when"]),
+                         ("CSV export", 1, "now", "Export ships"))
         self.fails(errors.USAGE, "project", "edit", "1", "--done-when", "two\nlines")
-        self.assertIsNone(self.ok("project", "edit", "1", "--target", "").get("target"))
+
+    def test_an_edit_leaves_stored_dates_as_they_are(self):
+        self.fake.add_milestone("Dated", "Status: now\nStart: 2026-12-14\nDone when: it ships\n",
+                                due="2026-12-21T12:00:00Z")
+        project = self.ok("project", "edit", "1", "--priority", "2")
+        self.assertNotIn("due_on", self.fake.rest_calls[-1][2])
+        self.assertEqual((project["priority"], project["start"], project["target"]),
+                         (2, "2026-12-14", "2026-12-21"))
 
     def test_move(self):
         self.now()
