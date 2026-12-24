@@ -84,6 +84,10 @@ Then move it to now and its ready backlog items to todo; one already in progress
 
 **Fixed.** A project is done when its last item is done **and** its done-when has been checked with the user — by `/work:forge <project>`'s closing run, or by `/work:groom` for a project worked item by item. A tracker setting that closes a project automatically with its last item skips that check, so leave it off.
 
+**Fixed.** Closing comes before new work: `/work:forge` with no argument, run from the main checkout, first takes the first now project with no open items left, in project priority, and checks its done-when with the user — ahead of in-flight work without a tree and ahead of standalone items — and picks nothing in that run. A linked worktree, or the main checkout of a project that works in place, that holds a task marker goes on with what the marker names first, and a linked worktree without one only names the finished projects, since closing one belongs to the main checkout.
+
+*Why closing goes first.* A finished project left open still reads as being worked on the roadmap, and its done-when goes unchecked while new work starts, possibly for good, since `/work:next` mentions such a project only when nothing else is ready. Standalone items come first in the order because they would otherwise pile up behind projects, but they are new work; closing is finishing what is already done, costs one question, and is what tells the user the bet paid off or what it still lacks.
+
 ### The stakeholder report
 
 **Tunable: the report** (`method.report`, default false). A project may publish a periodic report built from the board alone: the projects finished in the period, then now, next and later, each by name and short summary, with progress counted from item states. It is an add-on: the method works without it, and it needs from the board only what the method already keeps — project status, priority, a completion time, a short summary and item states.

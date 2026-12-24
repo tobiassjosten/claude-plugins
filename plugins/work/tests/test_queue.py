@@ -62,6 +62,16 @@ class QueueTest(unittest.TestCase):
         self.assertTrue(waiting["b"]["empty"])
         self.assertEqual(result["next_project"]["id"], "n")
 
+    def test_empty_now_projects_wait_while_others_are_ready(self):
+        items = [
+            Item(id="S-1", title="standalone", state="todo", created="2026-01-01"),
+            Item(id="A-1", title="project item", state="todo", project="a", created="2026-01-02"),
+        ]
+        result = queue.build(self.projects, items, set())
+        self.assertEqual(ids(result), ["S-1", "A-1"])
+        empty = [w["project"]["id"] for w in result["waiting"] if w["empty"]]
+        self.assertEqual(empty, ["b", "u"])
+
     def test_standalone_items_come_first_oldest_first(self):
         items = [
             Item(id="A-1", title="project item", state="todo", project="a", created="2025-01-01"),

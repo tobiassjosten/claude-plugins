@@ -1,5 +1,5 @@
 ---
-description: Pick the next work item, implement it through /work:next, harden it with /work:polish's fanned-out review — every defect and confirmed preference fixed, the fixes delta-reviewed — and hand it to review, ready for the user to ship. Given a project, forges its ready items in parallel, one tree and one background agent each, behind a single plan gate for the wave, and closes the project once its done-when holds. Tracker-neutral, through `work-item`. Takes an optional argument: an item id, a project, or text to match.
+description: Pick the next work item, implement it through /work:next, harden it with /work:polish's fanned-out review — every defect and confirmed preference fixed, the fixes delta-reviewed — and hand it to review, ready for the user to ship. Given a project, forges its ready items in parallel, one tree and one background agent each, behind a single plan gate for the wave, and closes the project once its done-when holds. With no argument, from the main checkout, first checks a now project with no open items left and closes it if its done-when holds, picking no work in that run. Tracker-neutral, through `work-item`. Takes an optional argument: an item id, a project, or text to match.
 disable-model-invocation: true
 argument-hint: [<item id> | <project> | <text>]
 allowed-tools: EnterWorktree, ExitWorktree, AskUserQuestion, Bash(project-view:*), Bash(task-marker get), Bash(task-marker list), Bash(task-marker check), Bash(review-state ledger), Bash(work-item config validate), Bash(work-item capabilities), Bash(work-item whoami), Bash(work-item queue:*), Bash(work-item get:*), Bash(work-item list:*), Bash(work-item project get:*), Bash(work-item project list:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git rev-list:*), Bash(git ls-tree origin/*), Bash(test -e:*), Bash(test -x:*), Bash(.claude/workspace/provision run:*)
@@ -11,7 +11,7 @@ Take one work item from selection to a review-hardened change: `/work:next` pick
 
 ## Argument
 
-An optional argument may follow the command: `$ARGUMENTS`. It is passed to `/work:next`'s selection as its argument: an item id, text to match, or nothing for the top of the queue. When it resolves to a **project** (`work-item project get`), the run follows § *A project* below instead of the single-item procedure; an argument that both an item and a project match → ask (`AskUserQuestion`) which was meant.
+An optional argument may follow the command: `$ARGUMENTS`. It is passed to `/work:next`'s selection as its argument: an item id, text to match, or nothing for the top of the queue. When it resolves to a **project** (`work-item project get`), the run follows § *A project* below instead of the single-item procedure; an argument that both an item and a project match → ask (`AskUserQuestion`) which was meant. With no argument, § 0 runs first.
 
 ## Composed pieces
 
@@ -19,6 +19,15 @@ This skill only adds orchestration; the pieces stay the single source of truth:
 
 - **Selection, planning, implementation** come from `/work:next` (`${CLAUDE_PLUGIN_ROOT}/skills/next/SKILL.md`), which owns the plan gate and the other user questions. A subagent cannot run those, so **read and follow that file directly** in this main-loop context; it sets `disable-model-invocation: true`, so the Skill tool cannot start it anyway.
 - **The review and fix loop** comes from `/work:polish` (`${CLAUDE_PLUGIN_ROOT}/skills/polish/SKILL.md`), followed with **no arguments**: polish's defaults, one round. A change that warrants more is the user's call, by running `/work:polish N` afterwards. It asks the user too (its batched escalations), so **read and follow that file directly** as well.
+
+## 0. Finished projects first
+
+Only with no argument. A finished now project — one with no open items left — still holds its place on the roadmap until its done-when is checked, so closing it comes before any new work (`method.md` § *Working and closing a project*).
+
+1. **A bound tree resumes first.** In a linked worktree, or in the main checkout of a project that does not isolate (`workspace-tree.md` step 2) — the trees whose marker `/work:next` § 1 reads — run `task-marker get`: with a marker, an item or ad hoc mode, skip this section, and § 1's `/work:next` resumes or stops on it. In the main checkout of a project that isolates, go on to step 2 whatever its marker names.
+2. **Find the finished projects.** `work-item queue`: its `waiting` entries with `empty: true` and a `project`, in the order given, which is project priority. With none, go on to § 1 unchanged.
+3. **From a linked worktree** — that tree holds one item, and a closing run belongs to the main checkout: name the finished projects, pointing at `/work:forge <project>` from the main checkout for each, and go on to § 1.
+4. **From the main checkout** — run P2's closing run for the first one, reading its items as P2 does: ahead of `/work:next`'s in-flight offer and ahead of standalone items. It holds → the project moves to done; it does not → an item is proposed for what is missing and the project stays open; with that item not filed, the project still has no open items and the next `/work:forge` asks again, so say so and name the ways on: file the item, drop or re-shape the project (`/work:groom`), or name the work to take (`/work:forge <id>`). Either way, name any other finished projects, each with its name linked, for the next `/work:forge`, and stop. Nothing is picked, claimed or planned in this run; P2's note on an uncommitted move where `capabilities` reports `in_repository: true` applies.
 
 ## 1. Select, plan, implement
 
