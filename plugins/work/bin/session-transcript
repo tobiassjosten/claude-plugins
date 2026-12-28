@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""session-transcript — what a Claude Code session's own transcript says about
+it: whether the conversation was compacted, and the conversation's text, so a
+skill can recover what a compaction summary dropped. /work:debrief reads it.
+
+Usage:
+  session-transcript status <session-id>
+  session-transcript text <session-id> [--all] [--part K] [--max-chars N]
+
+The transcript is ~/.claude/projects/<project>/<session-id>.jsonl (under
+$CLAUDE_CONFIG_DIR when set), found by its file name, so the rule that turns a
+working directory into <project> is never relied on. A skill learns its session
+id from ${CLAUDE_SESSION_ID}, substituted in its body.
+
+status prints JSON: the path, when the transcript's first entry was written
+(`started`), how many compactions it records (`system` entries with subtype
+`compact_boundary`) and the last one's trigger and time.
+
+text prints the conversation before the last compaction (everything, with
+--all, and a marker line at each compaction), in parts of about 20,000
+characters: the first line names the part and how many there are, and
+--part K prints part K (default 1); the command for the next part repeats the
+options given, so every part comes from the same split. Each entry opens with
+who it is from: `user:` for what the user typed, `assistant:`, `tool:` for one
+line per tool call, and `<kind>:` for an entry Claude Code wrote into the
+user's turn — `task-notification:` for a background task's report, `output:`
+for a command's printed output. Every further line of an entry, whatever
+character breaks it, is indented, so only an entry's first line opens with a
+name. Meta entries, compaction summaries, tool results, thinking and subagent
+entries are left out. --max-chars cuts each text entry (default 2000; 0 for no
+limit); a tool line is cut at 200 characters.
+
+The transcript's format is Claude Code's own and undocumented (measured on
+2026-12-28, root README § Platform facts, including `origin.kind` on the
+entries Claude Code adds to the user's turn). Two checks keep a format change
+from reading as an answer: a transcript with no conversation entry it can
+parse, and one whose compaction summaries and boundaries do not pair up, are
+refused rather than read.
+
+  exit 0  read
+  exit 1  no transcript for that session id
+  exit 2  usage error, or a session id that is not one
+  exit 3  a transcript found but unreadable: several match, it cannot be
+          opened, or either check above fails
+"""
+import glob
+import json
+import os
+import re
+import sys
+
+SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{7,63}$")
+MAX_CHARS = 2000
+PART_CHARS = 20000
+TOOL_CHARS = 200
+USAGE = ("usage: session-transcript status <session-id>\n"
+         "       session-transcript text <session-id> [--all] [--part K] [--max-chars N]")
+# What Claude Code writes into the user's turn without an `origin` saying so.
+OUTPUT_PREFIXES = ("<task-notification>", "<bash-stdout>", "<bash-stderr>",
+                   "<local-command-stdout>", "<local-command-stderr>")
+
+
+def fail(code, message):
+    print(f"session-transcript: {message}", file=sys.stderr)
+    return code
+
+
+def config_dir():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def find(session_id):
+    """The one transcript named for session_id, or an exit code and message."""
+    pattern = os.path.join(glob.escape(config_dir()), "projects", "*", f"{session_id}.jsonl")
+    found = sorted(glob.glob(pattern))
+    if not found:
+        return None, (1, f"no transcript for session {session_id} under {os.path.dirname(pattern)}")
+    if len(found) > 1:
+        return None, (3, "several transcripts for session " + session_id + ": " + ", ".join(found))
+    return found[0], None
+
+
+def is_boundary(entry):
+    return entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"
+
+
+def is_conversation(entry):
+    return entry.get("type") in ("user", "assistant") and isinstance(entry.get("message"), dict)
+
+
+def read(path):
+    """The conversation entries and boundaries, the first timestamp, and whether
+    any conversation entry was found. Request blobs and the like are dropped as
+    they are read, so memory grows with the conversation, not the file."""
+    kept, started = [], None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            if started is None and isinstance(entry.get("timestamp"), str):
+                started = entry["timestamp"]
+            if is_boundary(entry) or is_conversation(entry):
+                kept.append(entry)
+    return kept, started, any(is_conversation(e) for e in kept)
+
+
+def checked(items):
+    """None when the compaction summaries and boundaries pair up, else why not."""
+    boundaries = sum(1 for e in items if is_boundary(e))
+    summaries = sum(1 for e in items if e.get("isCompactSummary"))
+    if boundaries != summaries:
+        return (f"{boundaries} compaction boundaries but {summaries} compaction summaries: "
+                "its format may have changed")
+    return None
+
+
+def clip(text, limit):
+    text = text.strip()
+    if limit and len(text) > limit:
+        text = text[:limit] + f" […{len(text) - limit} more characters]"
+    return "\n  ".join(text.splitlines())
+
+
+def tool_line(block):
+    name = block.get("name") or "?"
+    data = block.get("input")
+    if isinstance(data, dict):
+        brief = data.get("description") or data.get("command") or data.get("file_path") \
+            or data.get("prompt") or json.dumps(data, ensure_ascii=False)
+    else:
+        brief = json.dumps(data, ensure_ascii=False)
+    return f"{name}: {' '.join(str(brief).split())[:TOOL_CHARS]}"
+
+
+def speaker(entry, text):
+    """Who a user entry's text is from: the user, or what Claude Code added."""
+    origin = entry.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") and origin.get("kind") != "human":
+        return str(origin["kind"])
+    if text.lstrip().startswith(OUTPUT_PREFIXES):
+        return "task-notification" if text.lstrip().startswith("<task-notification>") else "output"
+    return "user"
+
+
+def lines_for(entry, limit):
+    """The printable lines for one conversation entry, possibly none."""
+    if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):
+        return []
+    role = entry.get("type")
+    content = entry["message"].get("content")
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+    out = []
+    for block in blocks if isinstance(blocks, list) else []:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        text = block.get("text")
+        if kind == "text" and isinstance(text, str) and text.strip():
+            who = speaker(entry, text) if role == "user" else role
+            out.append(f"{who}: {clip(text, limit)}")
+        elif kind == "tool_use":
+            out.append(f"tool: {tool_line(block)}")
+    return out
+
+
+def boundary_line(entry):
+    meta = entry.get("compactMetadata") or {}
+    return f"--- compacted ({meta.get('trigger') or 'unknown'}) {entry.get('timestamp') or ''}".rstrip() + " ---"
+
+
+def parts(lines):
+    """The lines grouped into parts of about PART_CHARS characters each."""
+    out, current, size = [], [], 0
+    for line in lines:
+        if current and size + len(line) > PART_CHARS:
+            out.append(current)
+            current, size = [], 0
+        current.append(line)
+        size += len(line) + 1
+    return out + [current] if current else out
+
+
+def status(path, items, started):
+    found = [e for e in items if is_boundary(e)]
+    last = None
+    if found:
+        meta = found[-1].get("compactMetadata") or {}
+        last = {"trigger": meta.get("trigger"), "timestamp": found[-1].get("timestamp")}
+    print(json.dumps({"path": path, "started": started, "compactions": len(found), "last": last},
+                     indent=2))
+    return 0
+
+
+def text(session_id, items, everything, part, limit):
+    if not everything:
+        cut = max((i for i, e in enumerate(items) if is_boundary(e)), default=None)
+        if cut is None:
+            print("(not compacted: the whole conversation is in context; --all prints it)")
+            return 0
+        items = items[:cut]
+    lines = []
+    for entry in items:
+        if is_boundary(entry):
+            if everything:
+                lines.append(boundary_line(entry))
+            continue
+        lines.extend(lines_for(entry, limit))
+    grouped = parts(lines) or [[]]
+    if part > len(grouped):
+        return fail(2, f"there are {len(grouped)} parts, not {part}")
+    same = (" --all" if everything else "") + (f" --max-chars {limit}" if limit != MAX_CHARS else "")
+    more = (f"; `session-transcript text {session_id}{same} --part {part + 1}` for the next"
+            if part < len(grouped) else "")
+    print(f"# part {part} of {len(grouped)}{more}")
+    for line in grouped[part - 1]:
+        print(line)
+    return 0
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv):
+        print(__doc__)
+        return 0
+    command, rest = (argv[0], argv[1:]) if argv else ("", [])
+    if command not in ("status", "text") or not rest:
+        return fail(2, USAGE)
+    session_id, options = rest[0], rest[1:]
+    if not SESSION_ID.match(session_id):
+        hint = " (an unsubstituted ${CLAUDE_SESSION_ID}?)" if "$" in session_id else ""
+        return fail(2, f"not a session id: {session_id!r}{hint}")
+    everything, part, limit = False, 1, MAX_CHARS
+    while options:
+        option = options.pop(0)
+        if command == "text" and option == "--all":
+            everything = True
+        elif command == "text" and option in ("--part", "--max-chars"):
+            value = options.pop(0) if options else ""
+            if not (value.isascii() and value.isdigit()) or (option == "--part" and int(value) < 1):
+                return fail(2, f"{option} needs a {'positive ' if option == '--part' else ''}whole number")
+            if option == "--part":
+                part = int(value)
+            else:
+                limit = int(value)
+        else:
+            return fail(2, f"unknown option for {command}: {option}\n{USAGE}")
+    path, error = find(session_id)
+    if error:
+        return fail(*error)
+    try:
+        items, started, conversational = read(path)
+    except OSError as e:
+        return fail(3, f"cannot read {path}: {e}")
+    if not conversational:
+        return fail(3, f"{path} holds no conversation entry this reader knows: its format may have changed")
+    mismatch = checked(items)
+    if mismatch:
+        return fail(3, f"{path}: {mismatch}")
+    if command == "status":
+        return status(path, items, started)
+    return text(session_id, items, everything, part, limit)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
