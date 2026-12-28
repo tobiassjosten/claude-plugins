@@ -147,6 +147,70 @@ case $out in stale*) r=stale ;; *) r="$out" ;; esac
 check stale "$r" "status: lock text that is not a holder is stale"
 rm -f "$gitdir/landing.lock"
 
+# A holder that releases between a failed link and the read of its lock has
+# freed it: acquire takes it rather than report no lock there. A readlink shim
+# stands in for that release, removing the lock on its first call.
+mkdir "$tmp/shim"
+cat >"$tmp/shim/readlink" <<EOF
+#!/bin/sh
+if [ ! -e "$tmp/shim/released" ]; then
+	: >"$tmp/shim/released"
+	rm -f "\$1"
+	exit 1
+fi
+exec "$(command -v readlink)" "\$@"
+EOF
+chmod +x "$tmp/shim/readlink"
+WORK_LANDING_SESSION=$s2 run acquire --wait 0
+out=$(PATH=$tmp/shim:$PATH WORK_LANDING_SESSION=$s3 "$script" acquire --wait 0 2>&1)
+status=$?
+check 0 "$status" "acquire takes a lock released between its link and its read"
+case $(WORK_LANDING_SESSION=$s3 "$script" status) in "held pid $s3"*) r=held ;; *) r=other ;; esac
+check held "$r" "the lock released mid-acquire is held by the new taker"
+WORK_LANDING_SESSION=$s3 run release
+
+# A lock that changes hands now and then during a wait never adds up to the
+# limit on reads that find no lock: a successful read starts the count again.
+# This shim fails every other read, leaving the lock in place, so a wait of a
+# few seconds meets more failed reads than the limit, never two in a row.
+mkdir "$tmp/flaky"
+cat >"$tmp/flaky/readlink" <<EOF
+#!/bin/sh
+n=\$((\$(cat "$tmp/flaky/count" 2>/dev/null || echo 0) + 1))
+echo "\$n" >"$tmp/flaky/count"
+[ \$((n % 2)) -eq 1 ] && exit 1
+exec "$(command -v readlink)" "\$@"
+EOF
+chmod +x "$tmp/flaky/readlink"
+WORK_LANDING_SESSION=$s2 run acquire --wait 0
+out=$(PATH=$tmp/flaky:$PATH WORK_LANDING_SESSION=$s3 "$script" acquire --wait 6 2>&1)
+status=$?
+check 1 "$status" "acquire stays busy through intermittent failed reads"
+check yes "$( [ "$(cat "$tmp/flaky/count")" -gt 10 ] && echo yes || echo no)" "the flaky reads outnumbered the limit"
+WORK_LANDING_SESSION=$s2 run release
+
+# Something at the lock path that is not a landing lock is neither replaced
+# nor waited on: acquire stops at once, whatever its --wait, and says so.
+: >"$gitdir/landing.lock"
+started_at=$(date +%s)
+WORK_LANDING_SESSION=$s3 run acquire --wait 10
+check 2 "$status" "acquire stops on a lock path it cannot link or read"
+check yes "$( [ $(($(date +%s) - started_at)) -lt 5 ] && echo yes || echo no)" "acquire stops on it before its wait runs out"
+case $out in *"something that is not a landing lock is there"*) r=named ;; *) r="$out" ;; esac
+check named "$r" "acquire says what blocks the lock path"
+rm -f "$gitdir/landing.lock"
+mkdir "$gitdir/landing.lock"
+WORK_LANDING_SESSION=$s3 run acquire --wait 0
+check 2 "$status" "acquire stops on a directory at the lock path"
+check "" "$(ls "$gitdir/landing.lock")" "acquire leaves no link inside a directory at the lock path"
+rmdir "$gitdir/landing.lock"
+mkdir "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$gitdir/landing.lock"
+WORK_LANDING_SESSION=$s3 run acquire --wait 0
+check 2 "$status" "acquire stops on a link to a directory at the lock path"
+check "" "$(ls "$tmp/elsewhere")" "acquire leaves no link inside a directory the lock path points to"
+rm -f "$gitdir/landing.lock"
+
 # --for labels the holder for whoever waits.
 WORK_LANDING_SESSION=$s3 "$script" acquire --wait 0 --for 'ship of feature' >/dev/null 2>&1
 WORK_LANDING_SESSION=$s2 run acquire --wait 0
@@ -317,18 +381,34 @@ branch a
 branch b
 base=$(git rev-parse main)
 # Each lander: wait for the lock, sync, rebase its branch if origin moved,
-# land, release. The first to take the lock holds it for two seconds, so the
-# other must wait.
+# land, release. Its busy acquires, its taking of the lock, its landing and
+# the moment before it releases are lines in the one log, in the order taken,
+# so the checks read the ordering the lock imposed from the log itself.
+# A lander logs each busy acquire, and any other exit before it stops. The
+# first in holds the lock until the other has logged a busy acquire, so the
+# second is seen to wait, not timed to.
 cat >"$tmp/lander.sh" <<'EOF'
 WORK_LANDING_SESSION=$$
 export WORK_LANDING_SESSION
 cd "$1" || exit 1
 while :; do
-	"$2" acquire --wait 1 >/dev/null 2>&1
-	case $? in 0) break ;; 1) ;; *) exit 2 ;; esac
+	out=$("$2" acquire --wait 1 2>&1)
+	status=$?
+	case $status in
+	0) break ;;
+	1) echo "$3 busy" >>"$4" ;;
+	*)
+		printf '%s acquire %s: %s\n' "$3" "$status" "$out" >>"$4"
+		exit 2
+		;;
+	esac
 done
-echo "$3 in $(date +%s)" >>"$4"
-sleep 2
+echo "$3 in" >>"$4"
+i=0
+while ! grep -q -v "^$3 " "$4" && [ "$i" -lt 30 ]; do
+	sleep 1
+	i=$((i + 1))
+done
 git fetch -q origin
 git merge -q --ff-only origin/main
 if ! git merge-base --is-ancestor origin/main "$3"; then
@@ -337,7 +417,7 @@ if ! git merge-base --is-ancestor origin/main "$3"; then
 fi
 "$2" land --branch "$3" --default main >/dev/null 2>&1
 echo "$3 landed $?" >>"$4"
-echo "$3 out $(date +%s)" >>"$4"
+echo "$3 out" >>"$4"
 "$2" release >/dev/null 2>&1
 EOF
 # Each lander rebases its own branch in the one checkout, as the race is about
@@ -347,13 +427,18 @@ p1=$!
 sh "$tmp/lander.sh" "$tmp/race" "$script" b "$tmp/race.log" &
 p2=$!
 wait "$p1" "$p2"
+check "" "$(grep ' acquire ' "$tmp/race.log")" "race: no acquire failed"
 check 2 "$(grep -c ' landed 0$' "$tmp/race.log")" "race: both landed"
 check "$(git rev-parse origin/main)" "$(git rev-parse main)" "race: main equals origin/main"
-first=$(sed -n '1s/ .*//p' "$tmp/race.log")
-second_in=$(awk '$2 == "in" && $1 != f { print $3 }' f="$first" "$tmp/race.log")
-first_out=$(awk '$2 == "out" && $1 == f { print $3 }' f="$first" "$tmp/race.log")
-[ "$second_in" -ge "$first_out" ] && r=waited || r="in $second_in before out $first_out"
-check waited "$r" "race: the second waited for the first to release"
+# The log with busy lines dropped must read: one lander in, landed, out, then
+# the other in, landed, out; and the second must have logged a busy acquire
+# before its in.
+first=$(awk '$2 == "in" { print $1; exit }' "$tmp/race.log")
+second=$(awk -v f="$first" '$2 == "in" && $1 != f { print $1; exit }' "$tmp/race.log")
+steps=$(awk '$2 != "busy" { printf "%s %s;", $1, $2 }' "$tmp/race.log")
+check "$first in;$first landed;$first out;$second in;$second landed;$second out;" "$steps" "race: the landings did not overlap"
+waited=$(awk -v s="$second" '$1 == s && $2 == "busy" { b = 1 } $1 == s && $2 == "in" { print (b ? "waited" : "did not wait"); exit }' "$tmp/race.log")
+check waited "$waited" "race: the second waited for the first to release"
 check free "$("$script" status | head -n 1)" "race: the lock is free afterwards"
 "$script" overtaken --from "$base" --to "$(git rev-parse origin/main)"
 check 0 $? "race: the move from the base is all logged landings"

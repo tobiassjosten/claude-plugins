@@ -55,7 +55,8 @@
 #             origin's default branch moved only because trees of this
 #             repository landed. Exit 1 otherwise.
 #
-# Exit status 2 is bad usage, a git directory not found or not writable, or a
+# Exit status 2 is bad usage, a git directory not found or not writable, a lock
+# path holding something acquire can neither replace nor read as a lock, or a
 # command that needs the lock run without holding it.
 set -u
 
@@ -222,26 +223,35 @@ acquire)
 	*) holder="pid $me_pid" ;;
 	esac
 	deadline=$(($(date +%s) + wait))
+	# Passes in a row on which the link could not be made and no lock was
+	# there: a holder releasing between the two is the lock coming free, so
+	# the link is tried again at once; only a run of them means something
+	# else is in the way.
+	vanished=0
+	blocked="cannot create $lock: something that is not a landing lock is there; remove it if no landing is running"
 	while :; do
+		# ln would put the link inside a directory there, or inside one
+		# a link there points to, and report success.
+		[ -d "$lock" ] && die "$blocked"
 		if ln -s "$me_pid;$me_start;$(date +%s);$label" "$lock" 2>/dev/null; then
 			echo "acquired $lock, held by $holder"
 			exit 0
 		fi
-		if h=$(holder_text); then
-			case $(judge "$h") in
-			mine)
-				echo "acquired $lock, already held by $holder"
-				exit 0
-				;;
-			gone) take_over "$h" && continue ;;
-			esac
+		if ! h=$(holder_text); then
+			vanished=$((vanished + 1))
+			[ "$vanished" -lt 5 ] && continue
+			die "$blocked"
 		fi
+		vanished=0
+		case $(judge "$h") in
+		mine)
+			echo "acquired $lock, already held by $holder"
+			exit 0
+			;;
+		gone) take_over "$h" && continue ;;
+		esac
 		if [ "$(date +%s)" -ge "$deadline" ]; then
-			if h=$(holder_text); then
-				say "held by another session: $(describe "$h")"
-			else
-				die "cannot create $lock, and no lock is there"
-			fi
+			say "held by another session: $(describe "$h")"
 			echo "busy $lock"
 			exit 1
 		fi
